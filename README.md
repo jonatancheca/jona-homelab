@@ -65,6 +65,8 @@ El encendido depende del hardware y de su configuración. Suspensión e hibernac
 
 **Packet sent** confirma que el sistema operativo aceptó el paquete UDP; no confirma que el equipo haya arrancado. **Online** indica una respuesta positiva de ping, SSH o Companion. **No response** no demuestra que esté apagado.
 
+Si usas arranque dual, registra dos fichas con la misma MAC, por ejemplo **PC Linux** y **PC Windows**. Cada una conserva su configuración remota y su último envío. Wake-on-LAN despierta el mismo ordenador desde ambas y comparte una espera de 5 segundos. El gestor de arranque determina qué sistema se inicia. Si ambas fichas usan la misma IP, el ping puede mostrar ambas como **Online**. Con códigos de Companion distintos, solo el de la instalación arrancada podrá autenticarse.
+
 El dato **Última vez visto encendido** se conserva en SQLite y se actualiza al comprobar el estado: cada 30 segundos mientras el panel está abierto o al refrescar manualmente. No es una monitorización continua en segundo plano. Enviar Wake-on-LAN no actualiza ese dato; cambiar la MAC o la dirección lo reinicia. Si nunca hubo una respuesta positiva, aparece **Sin registros**.
 
 </details>
@@ -367,7 +369,7 @@ Cloudflare Access debe proteger todas las rutas de negocio. El backend no valida
 | `GET /api/session` | Modo `development` o `access`, sin datos de identidad |
 | `GET /api/health` | Salud mínima, sin datos privados |
 
-Los equipos contienen `id`, `name`, `mac`, `address`, `sshUser`, `remoteMethod`, `companionConfigured`, `createdAt`, `updatedAt`, `lastSentAt` y `lastSeenAt` (ISO UTC o `null`). `remoteMethod: "none"` significa solo Wake-on-LAN: no ejecuta SSH ni Companion y rechaza apagado remoto. El secreto Companion nunca se serializa. Filas anteriores conservan método SSH hasta editarlas. Los errores usan 400/413/415 para entrada inválida, 404 para equipo inexistente, 409 para conflictos, 429 para enfriamiento, 502 para fallo remoto y 503 cuando el transporte no está configurado. Los 429 incluyen `Retry-After`. Cooldowns de encendido y apagado persisten en SQLite. No hay reintentos automáticos.
+Los equipos contienen `id`, `name`, `mac`, `address`, `sshUser`, `remoteMethod`, `companionConfigured`, `createdAt`, `updatedAt`, `lastSentAt` y `lastSeenAt` (ISO UTC o `null`). `remoteMethod: "none"` significa solo Wake-on-LAN: no ejecuta SSH ni Companion y rechaza apagado remoto. El secreto Companion nunca se serializa. Filas anteriores conservan método SSH hasta editarlas. Los errores usan 400/413/415 para entrada inválida, 404 para equipo inexistente, 409 para conflictos, 429 para enfriamiento, 502 para fallo remoto y 503 cuando el transporte no está configurado. Los 429 incluyen `Retry-After`. La espera de encendido se guarda por MAC y la de apagado por ficha. Durante la espera de encendido, `GET /api/devices` incluye `wakeRetryAfterMs` con los milisegundos restantes en cada ficha afectada. No hay reintentos automáticos.
 
 </details>
 

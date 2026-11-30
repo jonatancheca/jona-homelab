@@ -23,6 +23,14 @@
 - Detén únicamente procesos iniciados durante la tarea.
 - Para cambios responsive del editor, valida 320 px y 390 px sin overflow horizontal.
 
+## Actualizar producción en `homelab01`
+
+1. Comprueba `gh auth status --active`. Si la sesión ha caducado, para y pide renovarla. Consulta la versión instalada con `ssh homelab01 'cat /opt/jona-homelab/current/RELEASE_VERSION'`.
+2. Para publicar cambios del panel, valida y sube solo los cambios solicitados a `origin/main`. El push activa `Release app` (`.github/workflows/release.yml`). Si el commit ya está en `main`, reutiliza su ejecución. Si hace falta lanzarla de nuevo, usa `gh workflow run release.yml --ref main`.
+3. Localiza la ejecución con `gh run list --workflow release.yml --commit <SHA-completo>` y espera con `gh run watch <id> --exit-status`. Tras publicar la release, el job `Deploy to homelab01` arranca `homelab-deploy-homelab.service` en el runner del servidor. La unidad ejecuta el actualizador con bloqueo y copia previa de SQLite.
+4. Verifica desde el host con `ssh homelab01 'cat /opt/jona-homelab/current/RELEASE_VERSION && systemctl is-active jona-homelab.service && curl -fsS --max-time 10 http://127.0.0.1:3000/api/health'`. Deben coincidir `main-<primeros 12 caracteres del SHA>`, `active` y `{"status":"ok"}`.
+5. Si falla, revisa `gh run view <id> --log-failed` y comprueba qué versión quedó activa. Para recuperar datos o una release anterior, sigue «Actualizaciones y rollback» en `README.md`.
+
 ## Prueba manual opcional
 
 - Con autorización del usuario para contactar hardware local, `haleycheca10` es nombre de máquina de prueba para ping: `ping.exe -n 1 -w 2000 haleycheca10`.

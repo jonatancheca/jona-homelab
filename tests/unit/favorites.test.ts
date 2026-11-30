@@ -59,22 +59,32 @@ test('favorites persist, edit and delete independently of devices and reject dup
 test('version 5 migrates once while preserving device history', () => {
   const directory = mkdtempSync(join(tmpdir(), 'homelab-favorites-migration-test-'))
   const path = join(directory, 'test.sqlite')
-  let store = new DeviceStore(path)
+  let store: DeviceStore | undefined
   try {
-    const device = store.create({ name: 'Existing PC', mac: 'AA:BB:CC:DD:EE:01', address: null, sshUser: null, remoteMethod: 'none' })
-    const saved = store.markSent(device.id, device.mac)
-    store.close()
     const legacy = new DatabaseSync(path)
-    legacy.exec('DROP TABLE favorites; PRAGMA user_version = 5;')
+    legacy.exec(`
+      CREATE TABLE devices (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, mac TEXT NOT NULL UNIQUE,
+        createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, lastSentAt TEXT, lastAttemptMs INTEGER,
+        address TEXT, sshUser TEXT, lastShutdownAttemptMs INTEGER, remoteMethod TEXT NOT NULL DEFAULT 'ssh',
+        companionSecret TEXT, lastSeenAt TEXT
+      );
+      CREATE INDEX idx_devices_name_nocase ON devices(name COLLATE NOCASE, id);
+      INSERT INTO devices (id, name, mac, createdAt, updatedAt, lastSentAt, remoteMethod, companionSecret)
+        VALUES ('existing', 'Existing PC', 'AA:BB:CC:DD:EE:01', '2026-01-01', '2026-01-02', '2026-01-03', 'companion', 'legacy-secret');
+      PRAGMA user_version = 5;
+    `)
     legacy.close()
     store = new DeviceStore(path)
-    assert.deepEqual(store.get(device.id), saved)
+    const saved = store.get('existing')
+    assert.equal(saved.lastSentAt, '2026-01-03')
+    assert.equal(store.companionSecret(saved.id), 'legacy-secret')
     assert.deepEqual(store.listFavorites(), [])
     const favorite = store.createFavorite(parseFavoriteInput({ name: 'NAS', url: 'https://nas.local' }))
     store.close()
     store = new DeviceStore(path)
-    assert.deepEqual(store.get(device.id), saved)
+    assert.deepEqual(store.get(saved.id), saved)
     assert.equal(store.listFavorites()[0]?.id, favorite.id)
   }
-  finally { store.close(); rmSync(directory, { recursive: true, force: true }) }
+  finally { store?.close(); rmSync(directory, { recursive: true, force: true }) }
 })

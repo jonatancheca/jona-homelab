@@ -9,6 +9,7 @@ export interface Device {
   createdAt: string
   updatedAt: string
   lastSentAt: string | null
+  wakeRetryAfterMs?: number
   lastSeenAt: string | null
 }
 

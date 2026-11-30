@@ -43,7 +43,13 @@ function errorMessage(error: unknown): string {
 async function loadDevices() {
   loading.value = true
   loadError.value = ''
-  try { devices.value = await $fetch<Device[]>('/api/devices') }
+  try {
+    devices.value = await $fetch<Device[]>('/api/devices')
+    now.value = Date.now()
+    for (const device of devices.value) {
+      if (device.wakeRetryAfterMs) cooldowns.value[device.mac] = now.value + device.wakeRetryAfterMs
+    }
+  }
   catch (error) { loadError.value = errorMessage(error) }
   finally { loading.value = false }
 }
@@ -145,24 +151,27 @@ async function requestShutdown() {
   finally { shuttingDown.value = false }
 }
 
-function remaining(id: string): number { return Math.max(0, Math.ceil(((cooldowns.value[id] || 0) - now.value) / 1000)) }
+function remaining(mac: string): number { return Math.max(0, Math.ceil(((cooldowns.value[mac] || 0) - now.value) / 1000)) }
 
 async function wake(device: Device) {
-  if (sending.value.has(device.id) || remaining(device.id)) return
-  sending.value.add(device.id)
+  if (sending.value.has(device.mac) || remaining(device.mac)) return
+  sending.value.add(device.mac)
   feedback.value[device.id] = undefined
   try {
     const result = await $fetch<WakeResult>(`/api/devices/${device.id}/wake`, { method: 'POST', body: {} })
     devices.value = devices.value.map(item => item.id === device.id ? result.device : item)
     feedback.value[device.id] = { message: result.message, error: false }
-    cooldowns.value[device.id] = Date.now() + result.retryAfter * 1000
+    cooldowns.value[device.mac] = Date.now() + result.retryAfter * 1000
   }
   catch (error) {
     feedback.value[device.id] = { message: errorMessage(error), error: true }
     const failure = error as { data?: { data?: { retryAfter?: number } } }
-    cooldowns.value[device.id] = Date.now() + (failure.data?.data?.retryAfter || 5) * 1000
+    cooldowns.value[device.mac] = Date.now() + (failure.data?.data?.retryAfter || 5) * 1000
   }
-  finally { sending.value.delete(device.id) }
+  finally {
+    now.value = Date.now()
+    sending.value.delete(device.mac)
+  }
 }
 
 function dateLabel(value: string | null | undefined): string {
@@ -225,7 +234,7 @@ onUnmounted(() => {
           <div v-else-if="!filtered.length" class="empty-state compact"><AppIcon name="search" /><h3>No matches</h3><p>Try another name or MAC address.</p><button class="button secondary" @click="search = ''">Clear search</button></div>
           <div v-else class="device-grid">
             <article v-for="device in filtered" :key="device.id" class="device-card" :aria-label="device.name">
-              <div class="card-top"><span class="device-symbol"><AppIcon name="server" /></span><strong class="device-name">{{ device.name }}</strong><div class="card-tools"><button class="icon-button" :aria-label="`Edit ${device.name}`" :disabled="sending.has(device.id)" @click="openForm(device)"><AppIcon name="edit" /></button><button class="icon-button danger-hover" :aria-label="`Delete ${device.name}`" :disabled="sending.has(device.id)" @click="confirmDelete(device)"><AppIcon name="trash" /></button></div></div>
+              <div class="card-top"><span class="device-symbol"><AppIcon name="server" /></span><strong class="device-name">{{ device.name }}</strong><div class="card-tools"><button class="icon-button" :aria-label="`Edit ${device.name}`" :disabled="sending.has(device.mac)" @click="openForm(device)"><AppIcon name="edit" /></button><button class="icon-button danger-hover" :aria-label="`Delete ${device.name}`" :disabled="sending.has(device.mac)" @click="confirmDelete(device)"><AppIcon name="trash" /></button></div></div>
               <div v-if="device.remoteMethod !== 'none' || device.address" class="device-status" :aria-label="`Status: ${statusLabel(device.id)}`">
                 <span class="status-pill" :class="{ online: deviceOnline(device.id), offline: statuses[device.id] && !deviceOnline(device.id) }"><span class="status-dot"></span>{{ statusLabel(device.id) }}</span>
                 <span class="status-pill ssh-status" :class="{ online: statuses[device.id]?.remoteReady }"><AppIcon name="network" />{{ remoteReadyLabel(device.id) }}</span>
@@ -238,7 +247,7 @@ onUnmounted(() => {
               <CompanionUpdate v-if="device.remoteMethod === 'companion'" :device-id="device.id" :status="statuses[device.id]" @refresh="refreshStatuses" />
               <div class="last-sent"><AppIcon name="clock" /><span>{{ device.lastSentAt ? `Last sent: ${dateLabel(device.lastSentAt)}` : 'No packets sent' }}</span></div>
               <div class="power-actions">
-                <button class="button wake-button" :disabled="sending.has(device.id) || remaining(device.id) > 0" @click="wake(device)"><span v-if="sending.has(device.id)" class="spinner small"></span><AppIcon v-else name="power" />{{ sending.has(device.id) ? 'Sending…' : remaining(device.id) ? `Wait ${remaining(device.id)} s` : 'Wake' }}</button>
+                <button class="button wake-button" :disabled="sending.has(device.mac) || remaining(device.mac) > 0" @click="wake(device)"><span v-if="sending.has(device.mac)" class="spinner small"></span><AppIcon v-else name="power" />{{ sending.has(device.mac) ? 'Sending…' : remaining(device.mac) ? `Wait ${remaining(device.mac)} s` : 'Wake' }}</button>
                 <button v-if="device.remoteMethod !== 'none'" class="button shutdown-button" :disabled="!statuses[device.id]?.remoteReady || shuttingDown" @click="confirmShutdown(device)"><AppIcon name="power" /> {{ device.remoteMethod === 'companion' ? 'Power options' : 'Shut down' }}</button>
               </div>
               <p v-if="feedback[device.id]" class="card-feedback" :class="{ failure: feedback[device.id]!.error }" :role="feedback[device.id]!.error ? 'alert' : 'status'"><AppIcon :name="feedback[device.id]!.error ? 'info' : 'check'" />{{ feedback[device.id]!.message }}</p>
@@ -276,7 +285,7 @@ onUnmounted(() => {
 
     <dialog ref="deleteDialog" class="modal" aria-labelledby="delete-title" @cancel.prevent="closeDelete()">
       <div class="modal-heading"><span class="device-symbol delete-symbol"><AppIcon name="trash" /></span><button class="icon-button" aria-label="Close confirmation" :disabled="removing" @click="closeDelete()"><AppIcon name="close" /></button></div>
-      <h2 id="delete-title">Delete device?</h2><p class="modal-intro">This will remove <strong>{{ deleting?.name }}</strong> from the registry. It will not shut down or modify the computer. You can register its MAC again later.</p><p v-if="deleteError" class="form-error" role="alert">{{ deleteError }}</p>
+      <h2 id="delete-title">Delete device?</h2><p class="modal-intro">This will remove <strong>{{ deleting?.name }}</strong> from the registry. It will not shut down or modify the computer. Other devices with the same MAC keep their settings.</p><p v-if="deleteError" class="form-error" role="alert">{{ deleteError }}</p>
       <div class="modal-actions"><button class="button secondary" :disabled="removing" @click="closeDelete()">Cancel</button><button class="button danger" :disabled="removing" @click="removeDevice()">{{ removing ? 'Deleting…' : 'Delete device' }}</button></div>
     </dialog>
     <dialog ref="shutdownDialog" class="modal" aria-labelledby="shutdown-title" @cancel.prevent="closeShutdown()">

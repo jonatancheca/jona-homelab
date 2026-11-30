@@ -50,19 +50,21 @@ function createVersionTwoDatabase(path: string): void {
   database.close()
 }
 
-test('CRUD, SQL parameterization, uniqueness and missing devices', () => {
+test('device cards can share a MAC and remain independently editable and removable', () => {
   const store = new DeviceStore(':memory:')
   try {
     assert.deepEqual(store.list(), [])
     const device = store.create(input)
     assert.equal(device.lastSentAt, null)
     assert.equal(device.lastSeenAt, null)
-    assert.throws(() => store.create(input), { statusCode: 409 })
-    const second = store.create({ ...input, name: 'PC', mac: 'AA:BB:CC:DD:EE:00', address: '192.168.1.26' })
-    assert.throws(() => store.update(second.id, input), { statusCode: 409 })
+    const second = store.create({ ...input, name: 'Linux', address: 'pc-linux' })
+    assert.notEqual(second.id, device.id)
+    store.update(second.id, { ...input, mac: 'AA:BB:CC:DD:EE:00' })
+    assert.equal(store.update(second.id, { ...input, name: second.name, address: second.address }).mac, device.mac)
     assert.equal(store.update(device.id, { ...input, name: "'; DROP TABLE devices; --" }).name, "'; DROP TABLE devices; --")
     assert.equal(store.list().length, 2)
     store.delete(device.id)
+    assert.equal(store.get(second.id).address, second.address)
     assert.throws(() => store.get(device.id), { statusCode: 404 })
     assert.throws(() => store.update(device.id, input), { statusCode: 404 })
     assert.throws(() => store.delete(device.id), { statusCode: 404 })
@@ -71,7 +73,7 @@ test('CRUD, SQL parameterization, uniqueness and missing devices', () => {
   finally { store.close() }
 })
 
-test('persists data and cooldown across connections and restarts', () => {
+test('shares the wake cooldown by MAC across edits, deletion, connections and restarts', () => {
   const directory = mkdtempSync(join(tmpdir(), 'homelab-db-test-'))
   const path = join(directory, 'data.sqlite')
   let first: DeviceStore | undefined
@@ -81,14 +83,18 @@ test('persists data and cooldown across connections and restarts', () => {
     const device = first.create(input)
     first.claimWake(device.id, 10000)
     second = new DeviceStore(path)
-    assert.throws(() => second!.claimWake(device.id, 10001), { statusCode: 429, retryAfter: 5 })
+    const linux = second.create({ ...input, name: 'Linux' })
+    assert.throws(() => second!.claimWake(linux.id, 10001), { statusCode: 429, retryAfter: 5 })
+    first.update(device.id, { ...input, mac: 'AA:BB:CC:DD:EE:10' })
+    assert.equal(first.claimWake(device.id, 10002).mac, 'AA:BB:CC:DD:EE:10')
+    first.delete(device.id)
     first.close()
     first = undefined
     second.close()
     second = new DeviceStore(path)
-    assert.equal(second.get(device.id).mac, input.mac)
-    assert.throws(() => second!.claimWake(device.id, 14999), { statusCode: 429, retryAfter: 1 })
-    assert.equal(second.claimWake(device.id, 15000).id, device.id)
+    assert.equal(second.get(linux.id).mac, input.mac)
+    assert.throws(() => second!.claimWake(linux.id, 14999), { statusCode: 429, retryAfter: 1 })
+    assert.equal(second.claimWake(linux.id, 15000).id, linux.id)
   }
   finally { first?.close(); second?.close(); rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }) }
 })
@@ -100,7 +106,7 @@ test('creates the current schema for a new database', () => {
     const store = new DeviceStore(path)
     store.close()
     const database = new DatabaseSync(path)
-    assert.equal(databaseVersion(database), 6)
+    assert.equal(databaseVersion(database), 7)
     assert.equal(
       database.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?")
         .get('idx_devices_name_nocase')!.name,
@@ -142,13 +148,13 @@ test('migrates version 1 to the current schema without losing devices and is ide
     second = undefined
 
     const database = new DatabaseSync(path)
-    assert.equal(databaseVersion(database), 6)
+    assert.equal(databaseVersion(database), 7)
     assert.equal(
       database.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'index' AND name = ?")
         .get('idx_devices_name_nocase')!.count,
       1,
     )
-    assert.equal(database.prepare('SELECT lastAttemptMs FROM devices WHERE id = ?').get('legacy')!.lastAttemptMs, 1000)
+    assert.equal(database.prepare('SELECT lastAttemptMs FROM wake_attempts WHERE mac = ?').get('AA:BB:CC:DD:EE:01')!.lastAttemptMs, 1000)
     const remote = database.prepare('SELECT address, sshUser, lastShutdownAttemptMs FROM devices WHERE id = ?').get('legacy')!
     assert.equal(remote.address, null)
     assert.equal(remote.sshUser, null)
@@ -260,12 +266,12 @@ test('does not modify a database from a newer release', () => {
     database.exec(`
       CREATE TABLE sentinel (value TEXT NOT NULL);
       INSERT INTO sentinel VALUES ('preserved');
-      PRAGMA user_version = 7;
+      PRAGMA user_version = 8;
     `)
     database.close()
     assert.throws(() => new DeviceStore(path), /Unsupported database version/)
     const unchanged = new DatabaseSync(path)
-    assert.equal(databaseVersion(unchanged), 7)
+    assert.equal(databaseVersion(unchanged), 8)
     assert.equal(unchanged.prepare('SELECT value FROM sentinel').get()!.value, 'preserved')
     assert.equal(unchanged.prepare('PRAGMA journal_mode').get()!.journal_mode, 'delete')
     unchanged.close()
@@ -277,11 +283,12 @@ test('wake only uses saved MAC, records success and serializes concurrent calls'
   const store = new DeviceStore(':memory:')
   try {
     const device = store.create(input)
+    const linux = store.create({ ...input, name: 'Linux' })
     let sentMac = ''
     let release!: () => void
     const send = async (mac: string) => { sentMac = mac; await new Promise<void>((resolve) => { release = resolve }) }
     const first = wakeDevice(store, device.id, send)
-    await assert.rejects(wakeDevice(store, device.id, send), { statusCode: 429 })
+    await assert.rejects(wakeDevice(store, linux.id, send), { statusCode: 429 })
     assert.equal(store.get(device.id).lastSentAt, null)
     release()
     const result = await first
@@ -289,6 +296,7 @@ test('wake only uses saved MAC, records success and serializes concurrent calls'
     assert.equal(result.message, 'Packet sent')
     assert.ok(result.device.lastSentAt)
     assert.equal(result.device.lastSeenAt, null)
+    assert.equal(store.get(linux.id).lastSentAt, null)
   }
   finally { store.close() }
 })
@@ -328,7 +336,7 @@ test('migrates version 2 to the current schema with nullable remote fields', () 
     store.close()
     store = undefined
     const database = new DatabaseSync(path)
-    assert.equal(databaseVersion(database), 6)
+    assert.equal(databaseVersion(database), 7)
     assert.equal(database.prepare('SELECT lastShutdownAttemptMs FROM devices WHERE id = ?').get('legacy')!.lastShutdownAttemptMs, null)
     database.close()
   }

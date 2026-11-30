@@ -61,6 +61,36 @@ const DATABASE_MIGRATIONS = [
       CREATE INDEX idx_favorites_name_nocase ON favorites(name COLLATE NOCASE, id);
     `,
   },
+  {
+    version: 7,
+    sql: `
+      CREATE TABLE wake_attempts (mac TEXT PRIMARY KEY, lastAttemptMs INTEGER NOT NULL);
+      INSERT INTO wake_attempts (mac, lastAttemptMs)
+        SELECT mac, lastAttemptMs FROM devices WHERE lastAttemptMs IS NOT NULL;
+
+      CREATE TABLE devices_new (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        mac TEXT NOT NULL,
+        createdAt TEXT NOT NULL,
+        updatedAt TEXT NOT NULL,
+        lastSentAt TEXT,
+        address TEXT,
+        sshUser TEXT,
+        lastShutdownAttemptMs INTEGER,
+        remoteMethod TEXT NOT NULL DEFAULT 'ssh',
+        companionSecret TEXT,
+        lastSeenAt TEXT
+      );
+      INSERT INTO devices_new (id, name, mac, createdAt, updatedAt, lastSentAt, address, sshUser,
+        lastShutdownAttemptMs, remoteMethod, companionSecret, lastSeenAt)
+        SELECT id, name, mac, createdAt, updatedAt, lastSentAt, address, sshUser,
+          lastShutdownAttemptMs, remoteMethod, companionSecret, lastSeenAt FROM devices;
+      DROP TABLE devices;
+      ALTER TABLE devices_new RENAME TO devices;
+      CREATE INDEX idx_devices_name_nocase ON devices(name COLLATE NOCASE, id);
+    `,
+  },
 ] as const
 
 const CURRENT_DATABASE_VERSION = DATABASE_MIGRATIONS.length
@@ -77,7 +107,7 @@ interface DeviceRow {
   updatedAt: string
   lastSentAt: string | null
   lastSeenAt: string | null
-  lastAttemptMs: number | null
+  wakeRetryAfterMs?: number | null
   lastShutdownAttemptMs: number | null
 }
 
@@ -94,6 +124,7 @@ function publicDevice(row: DeviceRow): Device {
     updatedAt: row.updatedAt,
     lastSentAt: row.lastSentAt,
     lastSeenAt: row.lastSeenAt,
+    ...(row.wakeRetryAfterMs ? { wakeRetryAfterMs: row.wakeRetryAfterMs } : {}),
   }
 }
 
@@ -149,7 +180,11 @@ export class DeviceStore {
   }
 
   list(): Device[] {
-    return (this.database.prepare('SELECT * FROM devices ORDER BY name COLLATE NOCASE, id').all() as unknown as DeviceRow[]).map(publicDevice)
+    const since = Date.now() - WAKE_COOLDOWN_MS
+    const rows = this.database.prepare(`SELECT devices.*, wake_attempts.lastAttemptMs - ? AS wakeRetryAfterMs
+      FROM devices LEFT JOIN wake_attempts ON wake_attempts.mac = devices.mac AND wake_attempts.lastAttemptMs > ?
+      ORDER BY devices.name COLLATE NOCASE, devices.id`).all(since, since) as unknown as DeviceRow[]
+    return rows.map(publicDevice)
   }
 
   get(id: string): Device {
@@ -169,11 +204,8 @@ export class DeviceStore {
     const companionSecret = remoteMethod === 'companion'
       ? companionSecretFromCode(input.companionCode)
       : null
-    try {
-      this.database.prepare('INSERT INTO devices (id, name, mac, address, sshUser, remoteMethod, companionSecret, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(id, input.name, input.mac, input.address, remoteMethod === 'ssh' ? input.sshUser : null, remoteMethod, companionSecret, timestamp, timestamp)
-    }
-    catch (error) { this.handleWriteError(error) }
+    this.database.prepare('INSERT INTO devices (id, name, mac, address, sshUser, remoteMethod, companionSecret, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, input.name, input.mac, input.address, remoteMethod === 'ssh' ? input.sshUser : null, remoteMethod, companionSecret, timestamp, timestamp)
     return this.get(id)
   }
 
@@ -186,18 +218,15 @@ export class DeviceStore {
     if (remoteMethod === 'companion' && !companionSecret) {
       throw new AppError(400, 'Enter the Companion pairing code.')
     }
-    try {
-      this.database.prepare(`UPDATE devices SET name = ?,
-        lastSentAt = CASE WHEN mac = ? THEN lastSentAt ELSE NULL END,
-        lastSeenAt = CASE WHEN mac = ? AND address IS ? THEN lastSeenAt ELSE NULL END,
-        lastShutdownAttemptMs = CASE WHEN address = ? AND remoteMethod = ? AND sshUser IS ? AND companionSecret IS ? THEN lastShutdownAttemptMs ELSE NULL END,
-        mac = ?, address = ?, sshUser = ?, remoteMethod = ?, companionSecret = ?, updatedAt = ? WHERE id = ?`)
-        .run(input.name, input.mac, input.mac, input.address, input.address, remoteMethod, remoteMethod === 'ssh' ? input.sshUser : null,
-          remoteMethod === 'companion' ? companionSecret : null,
-          input.mac, input.address, remoteMethod === 'ssh' ? input.sshUser : null, remoteMethod, companionSecret,
-          new Date(now).toISOString(), id)
-    }
-    catch (error) { this.handleWriteError(error) }
+    this.database.prepare(`UPDATE devices SET name = ?,
+      lastSentAt = CASE WHEN mac = ? THEN lastSentAt ELSE NULL END,
+      lastSeenAt = CASE WHEN mac = ? AND address IS ? THEN lastSeenAt ELSE NULL END,
+      lastShutdownAttemptMs = CASE WHEN address = ? AND remoteMethod = ? AND sshUser IS ? AND companionSecret IS ? THEN lastShutdownAttemptMs ELSE NULL END,
+      mac = ?, address = ?, sshUser = ?, remoteMethod = ?, companionSecret = ?, updatedAt = ? WHERE id = ?`)
+      .run(input.name, input.mac, input.mac, input.address, input.address, remoteMethod, remoteMethod === 'ssh' ? input.sshUser : null,
+        remoteMethod === 'companion' ? companionSecret : null,
+        input.mac, input.address, remoteMethod === 'ssh' ? input.sshUser : null, remoteMethod, companionSecret,
+        new Date(now).toISOString(), id)
     return this.get(id)
   }
 
@@ -208,13 +237,14 @@ export class DeviceStore {
   }
 
   claimWake(id: string, now = Date.now()): Device {
-    // The conditional write also serializes requests from separate processes.
-    const result = this.database.prepare(`UPDATE devices SET lastAttemptMs = ?
-      WHERE id = ? AND (lastAttemptMs IS NULL OR lastAttemptMs <= ?)`)
-      .run(now, id, now - WAKE_COOLDOWN_MS)
     const row = this.row(id)
+    // One atomic reservation per network interface, across cards and server processes.
+    const result = this.database.prepare(`INSERT INTO wake_attempts (mac, lastAttemptMs) VALUES (?, ?)
+      ON CONFLICT(mac) DO UPDATE SET lastAttemptMs = excluded.lastAttemptMs
+      WHERE wake_attempts.lastAttemptMs <= ?`).run(row.mac, now, now - WAKE_COOLDOWN_MS)
     if (!result.changes) {
-      const retryAfter = Math.max(1, Math.ceil(((row.lastAttemptMs ?? now) + WAKE_COOLDOWN_MS - now) / 1000))
+      const attempt = this.database.prepare('SELECT lastAttemptMs FROM wake_attempts WHERE mac = ?').get(row.mac)!
+      const retryAfter = Math.max(1, Math.ceil((Number(attempt.lastAttemptMs) + WAKE_COOLDOWN_MS - now) / 1000))
       throw new AppError(429, `Wait ${retryAfter} seconds before sending again.`, retryAfter)
     }
     return publicDevice(row)
@@ -285,7 +315,7 @@ export class DeviceStore {
       this.database.prepare('INSERT INTO favorites (id, name, url, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)')
         .run(id, input.name, input.url, timestamp, timestamp)
     }
-    catch (error) { this.handleWriteError(error) }
+    catch (error) { this.handleFavoriteWriteError(error) }
     return this.getFavorite(id)
   }
 
@@ -295,7 +325,7 @@ export class DeviceStore {
       this.database.prepare('UPDATE favorites SET name = ?, url = ?, updatedAt = ? WHERE id = ?')
         .run(input.name, input.url, new Date(now).toISOString(), id)
     }
-    catch (error) { this.handleWriteError(error) }
+    catch (error) { this.handleFavoriteWriteError(error) }
     return this.getFavorite(id)
   }
 
@@ -307,12 +337,9 @@ export class DeviceStore {
 
   close(): void { this.database.close() }
 
-  private handleWriteError(error: unknown): never {
+  private handleFavoriteWriteError(error: unknown): never {
     if (error instanceof Error && error.message.includes('UNIQUE constraint failed: favorites.url')) {
       throw new AppError(409, 'Esta URL ya está guardada en favoritos.')
-    }
-    if (error instanceof Error && error.message.includes('UNIQUE constraint failed: devices.mac')) {
-      throw new AppError(409, 'A device with that MAC is already registered.')
     }
     throw error
   }
