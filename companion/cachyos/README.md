@@ -18,7 +18,7 @@ El menú del icono permite consultar la versión, rotar el código y guardar un 
 
 El panel permite apagar, suspender e hibernar desde **Power options**. Companion consulta a logind si el equipo admite la suspensión o la hibernación. El apagado seguro respeta los inhibidores del sistema y el forzado los omite. Configura Wake-on-LAN e hibernación en el equipo si necesitas esas funciones.
 
-**Actualizar Companion** instala el paquete de la release oficial mediante pacman y conserva el emparejado. Antes de activar la nueva versión, el actualizador verifica el SHA256 y prepara el paquete anterior. Tras reiniciar el servicio, comprueba la versión que responde y restaura la anterior si falla. Las releases publicadas comprueban actualizaciones al arrancar y cada 24 horas. El paquete inicial `local-cachyos` permite instalar la primera release compatible desde el panel por petición expresa.
+**Actualizar Companion** instala el paquete de la release oficial mediante pacman y conserva el emparejado. Antes de activar la nueva versión, el actualizador verifica el SHA256 y prepara el paquete anterior. Tras reiniciar el servicio, comprueba la versión que responde y restaura la anterior si falla. Las releases publicadas comprueban actualizaciones al arrancar y cada 24 horas. En una instalación `local-cachyos`, el botón opcional **Activar actualizaciones automáticas** instala el paquete publicado de CachyOS y conserva el emparejamiento. Puede activarse con la misma versión. En adelante, **Actualizar Companion** aparece cuando se publica una versión superior para CachyOS.
 
 ## Mantenimiento
 

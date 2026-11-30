@@ -344,9 +344,9 @@ Con Go instalado, genera el ZIP Windows y su SHA256 sin compilar la web:
 .\companion\package.ps1
 ```
 
-Los archivos quedan en `artifacts/`. Las compilaciones `local-...` se instalan manualmente y no se actualizan automáticamente. Consulta la [guía de Companion](companion/README.md#pruebas-sin-apagar-el-pc) para probarlo con apagado, suspensión e hibernación simulados, sin instalar el servicio ni modificar el firewall.
+Los archivos quedan en `artifacts/`. Las compilaciones locales se instalan manualmente. La ficha de CachyOS permite activar las actualizaciones automáticas instalando el paquete publicado. Consulta la [guía de Companion](companion/README.md#pruebas-sin-apagar-el-pc) para probarlo con apagado, suspensión e hibernación simulados, sin instalar el servicio ni modificar el firewall.
 
-La versión visible procede de `companion/VERSION`. Cada nuevo commit incrementa el contador (`1.00`, `1.01`, …, `1.99`, `1.100`); `main-<commit>` sigue siendo el identificador de los paquetes para actualizar y restaurar.
+Windows y CachyOS tienen contadores independientes en `companion/VERSION`. El panel y cada Companion comparan la versión instalada con la publicada para ese sistema. Un cambio exclusivo del panel conserva ambas versiones. La etiqueta `main-<commit>` identifica la publicación para descargar, verificar y restaurar los paquetes.
 
 ### API
 

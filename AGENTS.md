@@ -5,7 +5,7 @@
 - Pregunta solo dudas que cambien materialmente el alcance.
 - "Haz la issue N" autoriza inspección, implementación, validación, commit, push y cierre; no pidas confirmación adicional.
 - Trabaja siempre en la rama actual. Crea o cambia de rama solo cuando se pida expresamente.
-- Cada sesión de IA que modifique código del Companion debe incrementar una sola vez el contador de `companion/VERSION`, aunque no haga commit: `1.00`, `1.01`, …, `1.99`, `1.100`. Los cambios o commits posteriores de esa misma sesión conservan la versión ya incrementada. Este archivo es la fuente única de la versión visible; conserva `main-<commit>` como identificador del actualizador.
+- Al modificar Companion, incrementa una vez por sesión el contador de cada plataforma afectada en `companion/VERSION` (`1.99` pasa a `1.100`), aunque no hagas commit. Un cambio compartido incrementa ambos. Un cambio exclusivo del panel conserva ambos. Este archivo es la fuente única de versiones visibles. Usa `main-<commit>` para identificar el paquete durante la instalación y el rollback.
 
 
 ## Validación

@@ -55,6 +55,7 @@ export interface CompanionStatus {
   displayVersion?: string
   latestVersion: string | null
   latestDisplayVersion?: string
+  updateAction?: 'update' | 'activate'
   remoteUpdate: boolean
   state: 'current' | 'available' | 'updating' | 'unknown' | 'local' | 'failed'
   releaseCheckedAt?: string

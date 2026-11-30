@@ -8,4 +8,6 @@ El panel controla los equipos de la red privada.
 
 **Companion**. Servicio instalado en un equipo que acepta órdenes de energía y mantenimiento del panel emparejado, incluso antes de iniciar sesión.
 
+**Versión de Companion**. Número que identifica una revisión de Companion en una plataforma. Windows y CachyOS llevan numeraciones independientes.
+
 **Código de emparejado**. Credencial del equipo que permite al panel y al Companion autenticarse mutuamente. Rotarlo requiere volver a emparejar el panel.

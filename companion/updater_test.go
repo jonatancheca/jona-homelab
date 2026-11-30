@@ -126,8 +126,12 @@ type updateTransport func(*http.Request) (*http.Response, error)
 func (f updateTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func releaseResponse(version string) *http.Response {
+	return windowsReleaseResponse(version, "1.99999")
+}
+
+func windowsReleaseResponse(version, displayVersion string) *http.Response {
 	content, _ := json.Marshal(map[string]any{"tag_name": version, "assets": []map[string]string{
-		{"name": archiveName, "browser_download_url": "https://github.com/" + githubRepository + "/releases/download/" + version + "/" + archiveName},
+		{"name": archiveName, "label": "Windows x64 (Companion " + displayVersion + ")", "browser_download_url": "https://github.com/" + githubRepository + "/releases/download/" + version + "/" + archiveName},
 		{"name": checksumName, "browser_download_url": "https://github.com/" + githubRepository + "/releases/download/" + version + "/" + checksumName},
 	}})
 	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(content)))}
@@ -139,6 +143,20 @@ func resetUpdateState(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Remove(updateStatusPath()) })
+}
+
+func TestPanelOnlyReleaseKeepsInstalledCompanion(t *testing.T) {
+	resetUpdateState(t)
+	u := newUpdateCoordinator(nil)
+	u.version = func() string { return "main-000000000000" }
+	u.client.Transport = updateTransport(func(*http.Request) (*http.Response, error) {
+		return windowsReleaseResponse("main-111111111111", companionVersion()), nil
+	})
+	u.launch = func([]string) error { t.Fatal("same platform version launched an updater"); return nil }
+	result, err := u.checkAndSchedule(context.Background())
+	if err != nil || result.Scheduled || readUpdateStatus().Phase != "idle" {
+		t.Fatalf("unexpected update: %+v %v", result, err)
+	}
 }
 
 func TestConcurrentUpdatesLaunchOnlyOneWorker(t *testing.T) {

@@ -12,6 +12,7 @@ test('confirms the new version after restart, keeps pending across disconnect an
     deviceId: device.id, networkReachable: phase !== 'offline', remoteReady: phase !== 'offline', remoteMethod: 'companion', checkedAt: '',
     companion: { version: phase === 'current' ? latestVersion : phase === 'offline' ? null : oldVersion, latestVersion,
       displayVersion: phase === 'offline' ? undefined : phase === 'current' ? '1.01' : '1.00', latestDisplayVersion: '1.01', remoteUpdate: phase !== 'offline',
+      updateAction: phase === 'available' ? 'update' : undefined,
       state: phase === 'available' ? 'available' : phase === 'current' ? 'current' : phase === 'offline' ? 'unknown' : 'updating',
       operation: phase === 'scheduled' ? { phase: 'scheduled', targetVersion: latestVersion } : undefined },
   }] }))
@@ -41,6 +42,34 @@ test('confirms the new version after restart, keeps pending across disconnect an
   expect(requests).toBe(1)
 })
 
+test('CachyOS activation is optional and confirms the published package at the same version', async ({ page }) => {
+  let official = false
+  let requests = 0
+  await page.route('**/api/devices', route => route.fulfill({ json: [device] }))
+  await page.route('**/api/devices/status', route => route.fulfill({ json: [{
+    deviceId: device.id, networkReachable: true, remoteReady: true, remoteMethod: 'companion',
+    companion: { platform: 'cachyos-x64', version: official ? latestVersion : 'local-cachyos', latestVersion,
+      displayVersion: '1.05', latestDisplayVersion: '1.05', remoteUpdate: true,
+      updateAction: official ? undefined : 'activate', state: official ? 'current' : 'local' },
+  }] }))
+  await page.route(`**/api/devices/${device.id}/update`, route => {
+    requests++
+    official = true
+    return route.fulfill({ json: { scheduled: true, targetVersion: latestVersion } })
+  })
+  await page.goto('/')
+  const section = page.getByRole('region', { name: 'Versión de Companion' })
+  const activate = section.getByRole('button', { name: 'Activar actualizaciones automáticas', exact: true })
+  await expect(activate).toHaveAccessibleDescription(/conserva el emparejamiento/)
+  await expect(section.getByText('Actualización disponible')).toHaveCount(0)
+  await expect(section.getByRole('button', { name: 'Actualizar Companion' })).toHaveCount(0)
+  expect(requests).toBe(0)
+  await activate.click()
+  await expect(section.getByText('Actualizaciones automáticas activadas.')).toBeVisible()
+  await expect(activate).toHaveCount(0)
+  expect(requests).toBe(1)
+})
+
 test('shows local, legacy, release failure and rollback without claiming success', async ({ page }) => {
   let mode = 'legacy'
   await page.route('**/api/devices', route => route.fulfill({ json: [device] }))
@@ -61,7 +90,7 @@ test('shows local, legacy, release failure and rollback without claiming success
   await expect(section.getByRole('button')).toHaveCount(0)
   mode = 'unknown'
   await page.getByRole('button', { name: 'Refresh status' }).click()
-  await expect(section.getByRole('button', { name: 'Actualizar Companion' })).toBeDisabled()
+  await expect(section.getByRole('button', { name: 'Actualizar Companion' })).toHaveCount(0)
   await expect(page.getByText('Companion ready', { exact: true })).toBeVisible()
   mode = 'rollback'
   await page.getByRole('button', { name: 'Refresh status' }).click()

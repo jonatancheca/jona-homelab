@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Device, DeviceStatus } from '../../shared/types/device.ts'
-import { cachyosArchive, createReleaseLookup, updateRemoteCompanion, withCompanionRelease } from '../../server/core/companion-updates.ts'
+import { cachyosArchive, createReleaseLookup, updateRemoteCompanion as requestUpdate, withCompanionRelease } from '../../server/core/companion-updates.ts'
 import { checkDeviceStatus, companionResponseSignature, readCompanionStatus } from '../../server/core/remote.ts'
 
 const version = 'main-111111111111'
@@ -11,6 +11,10 @@ const device: Device = { id: 'updates-test', name: 'PC', mac: 'AA:BB:CC:DD:EE:FF
 const secret = Buffer.alloc(32, 7).toString('base64url')
 const release = { tag_name: version, assets: [archive, `${archive}.sha256`].map(name => ({ name, browser_download_url: `https://github.com/jonatancheca/jona-homelab/releases/download/${version}/${name}` })) }
 const status: DeviceStatus = { deviceId: device.id, networkReachable: true, remoteReady: true, remoteMethod: 'companion', checkedAt: '', lastSeenAt: null, companion: { version: oldVersion, latestVersion: null, remoteUpdate: true, state: 'unknown' } }
+
+const numberedRelease = { version, displayVersion: '1.05', checkedAt: '' }
+const updateRemoteCompanion = (target: Device, key: string, fetcher: typeof fetch) =>
+  requestUpdate(target, key, fetcher, async () => numberedRelease)
 
 function signedFetcher(handler: (path: string, init?: RequestInit) => Record<string, unknown> | Promise<Record<string, unknown>>): typeof fetch {
   return (async (url, init) => {
@@ -49,7 +53,9 @@ test('CachyOS needs its own package and checksum, including for the first publis
   const reply = await readCompanionStatus(device, secret, signedFetcher(() => ({ ready: true, platform: 'cachyos-x64', version: 'local-cachyos', remoteUpdate: true })))
   const checked = await checkDeviceStatus(device, undefined, async () => false, 'linux', secret, async () => reply)
   assert.equal(checked.companion?.platform, 'cachyos-x64')
-  assert.equal(withCompanionRelease(checked, { version, checkedAt: '' }).companion?.state, 'available')
+  const local = withCompanionRelease(checked, numberedRelease).companion
+  assert.equal(local?.state, 'local')
+  assert.equal(local?.updateAction, 'activate')
   const result = await updateRemoteCompanion(device, secret, signedFetcher(path => path === '/v1/status' ? { ...reply } : { scheduled: true, targetVersion: version }))
   assert.equal(result.targetVersion, version)
 })
@@ -59,7 +65,7 @@ test('release errors do not change connectivity or claim latest version', () => 
   assert.equal(result.remoteReady, true)
   assert.equal(result.companion?.state, 'unknown')
   assert.equal(result.companion?.releaseError, 'unavailable')
-  assert.equal(withCompanionRelease(status, { version, checkedAt: '' }).companion?.state, 'available')
+  assert.equal(withCompanionRelease(status, { version, checkedAt: '' }).companion?.state, 'unknown')
   assert.equal(withCompanionRelease({ ...status, companion: { ...status.companion!, version } }, { version, checkedAt: '' }).companion?.state, 'current')
   assert.equal(withCompanionRelease({ ...status, companion: { ...status.companion!, version: 'local-repair' } }, { version, checkedAt: '' }).companion?.state, 'local')
   assert.equal(withCompanionRelease({ ...status, remoteReady: false }, { version, checkedAt: '' }).companion?.state, 'unknown')
@@ -76,7 +82,36 @@ test('numbered release metadata preserves the updater identifier and supports ol
     assert.equal(latest.displayVersion, displayVersion)
     const result = withCompanionRelease(status, latest)
     assert.equal(result.companion?.latestDisplayVersion, displayVersion)
-    assert.equal(result.companion?.state, 'available')
+    assert.equal(result.companion?.state, displayVersion ? 'available' : 'unknown')
+  }
+})
+
+test('each platform uses its package label and only offers a higher counter', async () => {
+  const assets = [archive, cachyosArchive].flatMap(pkg => [pkg, pkg + '.sha256'].map(name => ({
+    name, label: pkg === archive ? 'Windows x64 (Companion 1.99)' : 'CachyOS x86_64 (Companion 1.100)',
+    browser_download_url: `https://github.com/jonatancheca/jona-homelab/releases/download/${version}/${name}`,
+  })))
+  const fetcher = async () => Response.json({ ...release, name: 'Jona Homelab', assets })
+  const windows = await createReleaseLookup(fetcher)()
+  const cachyos = await createReleaseLookup(fetcher, Date.now, cachyosArchive)()
+  for (const [platform, published, installed, installedTag, state, action] of [
+    ['windows-x64', windows, '1.99', oldVersion, 'current', undefined],
+    ['windows-x64', windows, '1.100', oldVersion, 'current', undefined],
+    ['cachyos-x64', cachyos, '1.99', oldVersion, 'available', 'update'],
+    ['cachyos-x64', cachyos, '1.100', 'local-cachyos', 'local', 'activate'],
+    ['cachyos-x64', cachyos, '1.101', 'local-cachyos', 'local', undefined],
+  ] as const) {
+    const companion = { ...status.companion!, platform, version: installedTag, displayVersion: installed }
+    const info = withCompanionRelease({ ...status, companion }, published).companion
+    assert.equal(info?.state, state)
+    assert.equal(info?.updateAction, action)
+    if (!action) {
+      const result = await requestUpdate(device, secret, signedFetcher(path => {
+        assert.equal(path, '/v1/status')
+        return { ...companion, ready: true }
+      }), async target => { assert.equal(target, platform); return published })
+      assert.equal(result.scheduled, false)
+    }
   }
 })
 

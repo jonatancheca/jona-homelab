@@ -60,6 +60,7 @@ def smoke():
         status = signed_status(original)
         assert status["platform"] == "cachyos-x64" and status["remoteUpdate"] and status["ready"]
         assert health["version"] == status["version"] and not health["simulated"]
+        assert run("pacman", "-Q", PACKAGE).split()[1].rsplit("-", 1)[0] == status["displayVersion"] == health["displayVersion"]
         rotated = run(PACKAGE, "rotate")
         assert original != rotated and signed_status(rotated)["ready"]
         try:

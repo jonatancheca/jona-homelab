@@ -1,6 +1,7 @@
 """Build the CachyOS x86_64 package with Go and an isolated Arch makepkg."""
 import argparse
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -19,7 +20,10 @@ def build(release, output):
     with tempfile.TemporaryDirectory(prefix="jona-cachyos-") as temp:
         stage = Path(temp)
         shutil.copytree(COMPANION / "cachyos", stage, dirs_exist_ok=True)
-        shutil.copyfile(COMPANION / "VERSION", stage / "VERSION")
+        version = json.loads((COMPANION / "VERSION").read_text())["cachyos-x64"]
+        if not re.fullmatch(r"1\.(0[0-9]|[1-9][0-9]+)", version):
+            raise ValueError("Invalid CachyOS Companion version")
+        (stage / "VERSION").write_text(version + "\n", encoding="ascii")
         (stage / "RELEASE_VERSION").write_text(release + "\n", encoding="ascii")
         # A working tree checked out by Windows Git may use CRLF.
         for file in stage.iterdir():

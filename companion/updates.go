@@ -101,9 +101,11 @@ func (u *updateCoordinator) checkAndSchedule(ctx context.Context) (result update
 		Draft      bool   `json:"draft"`
 		Prerelease bool   `json:"prerelease"`
 		TagName    string `json:"tag_name"`
+		Name       string `json:"name"`
 		Assets     []struct {
-			Name string `json:"name"`
-			URL  string `json:"browser_download_url"`
+			Name  string `json:"name"`
+			URL   string `json:"browser_download_url"`
+			Label string `json:"label"`
 		} `json:"assets"`
 	}
 	if json.NewDecoder(io.LimitReader(response.Body, 1024*1024)).Decode(&release) != nil || release.Draft || release.Prerelease || !releaseTagPattern.MatchString(release.TagName) {
@@ -114,8 +116,12 @@ func (u *updateCoordinator) checkAndSchedule(ctx context.Context) (result update
 		return result, nil
 	}
 	assets := make(map[string]string, len(release.Assets))
+	var packageLabel string
 	for _, asset := range release.Assets {
 		assets[asset.Name] = asset.URL
+		if asset.Name == archiveName {
+			packageLabel = asset.Label
+		}
 	}
 	archiveURL, archiveOK := assets[archiveName]
 	checksumURL, checksumOK := assets[checksumName]
@@ -125,6 +131,13 @@ func (u *updateCoordinator) checkAndSchedule(ctx context.Context) (result update
 	prefix := "https://github.com/" + githubRepository + "/releases/download/" + release.TagName + "/"
 	if archiveURL != prefix+archiveName || checksumURL != prefix+checksumName {
 		return result, errors.New("assets do not belong to the selected release")
+	}
+	published := publishedVersion(packageLabel, release.Name)
+	if published == "" {
+		return result, errors.New("missing or invalid Companion package version")
+	}
+	if !shouldInstallVersion(published, companionVersion(), u.version()) {
+		return result, writeUpdateStatus(updateStatus{Phase: "idle"})
 	}
 	if err := writeUpdateStatus(updateStatus{Phase: "scheduled", TargetVersion: release.TagName}); err != nil {
 		return result, err
