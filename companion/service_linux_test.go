@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -61,5 +63,52 @@ func TestLinuxPairingAndPower(t *testing.T) {
 	}
 	if got := send("/v1/shutdown", "{\"force\":true}", "abcdefghijklmnopqrstu3", key); got != 401 {
 		t.Fatal("old key still works after rotation")
+	}
+}
+
+func TestLinuxSleepHonorsLogindInhibitors(t *testing.T) {
+	blocked := errors.New("sleep inhibited by application")
+	for _, tc := range []struct {
+		name       string
+		capability string
+		suspendErr error
+	}{
+		{"session open", `s "yes"`, nil},
+		{"inhibited before scheduling", `s "inhibited"`, nil},
+		{"inhibitor acquired after scheduling", `s "yes"`, blocked},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls []string
+			execute, err := prepareLogindSuspend(powerSleep, func(method string, args ...string) (string, error) {
+				calls = append(calls, method)
+				switch method {
+				case "CanSuspend":
+					return tc.capability, nil
+				case "SuspendWithFlags":
+					if !slices.Equal(args, []string{"t", "1"}) {
+						t.Fatalf("unexpected suspend flags: %v", args)
+					}
+					return "", tc.suspendErr
+				default:
+					t.Fatalf("unexpected call: %s", method)
+					return "", nil
+				}
+			})
+			if !slices.Equal(calls, []string{"CanSuspend"}) {
+				t.Fatalf("unexpected calls during preparation: %v", calls)
+			}
+			if tc.capability != `s "yes"` {
+				if execute != nil || !errors.Is(err, errPowerUnsupported) {
+					t.Fatalf("inhibited sleep was not rejected: %v", err)
+				}
+				return
+			}
+			if err != nil || execute == nil {
+				t.Fatalf("sleep was not scheduled: %v", err)
+			}
+			if err := execute(); !errors.Is(err, tc.suspendErr) || !slices.Equal(calls, []string{"CanSuspend", "SuspendWithFlags"}) {
+				t.Fatalf("suspend calls %v returned %v, want %v", calls, err, tc.suspendErr)
+			}
+		})
 	}
 }

@@ -36,21 +36,39 @@ func changePower(verb string, force bool) error {
 }
 
 func executeShutdown(force bool) error { return changePower("poweroff", force) }
+
+func callLogind(method string, args ...string) (string, error) {
+	command := []string{"--system", "--allow-interactive-authorization=no", "call", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", method}
+	return systemCommand(4*time.Second, "/usr/bin/busctl", append(command, args...)...)
+}
+
 func prepareSuspend(action powerAction) (func() error, error) {
-	verb, method := "suspend", "CanSuspend"
+	return prepareLogindSuspend(action, callLogind)
+}
+
+func prepareLogindSuspend(action powerAction, call func(string, ...string) (string, error)) (func() error, error) {
+	var capability string
+	var execute func() error
 	switch action {
 	case powerSleep:
+		capability = "CanSuspend"
+		execute = func() error {
+			// SD_LOGIND_ROOT_CHECK_INHIBITORS makes logind honor application locks even for root.
+			_, err := call("SuspendWithFlags", "t", "1")
+			return err
+		}
 	case powerHibernate:
-		verb, method = "hibernate", "CanHibernate"
+		capability = "CanHibernate"
+		execute = func() error { return changePower("hibernate", false) }
 	default:
 		return nil, errPowerUnsupported
 	}
-	out, err := systemCommand(4*time.Second, "/usr/bin/busctl", "--system", "call", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", method)
+	out, err := call(capability)
 	if err != nil {
 		return nil, err
 	}
 	if out != "s \"yes\"" {
-		return nil, fmt.Errorf("%w: %s", errPowerUnsupported, action)
+		return nil, fmt.Errorf("%w: %s returned %s", errPowerUnsupported, capability, out)
 	}
-	return func() error { return changePower(verb, false) }, nil
+	return execute, nil
 }
