@@ -22,6 +22,8 @@ El panel permite apagar, suspender e hibernar desde **Power options**. Companion
 
 ## Mantenimiento
 
+Abre Companion desde la bandeja y pulsa **Ver registros** para consultar las últimas 100 entradas del servicio. **Actualizar** vuelve a leer el diario. Puedes consultarlo con el servicio parado. Si tu sesión carece de acceso al diario del sistema, Plasma solicita autorización.
+
 ```bash
 systemctl status jona-homelab-companion
 journalctl -u jona-homelab-companion

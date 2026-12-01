@@ -125,11 +125,11 @@ func TestTrayRecoversWhenServiceStartsAfterLogon(t *testing.T) {
 func closeTestTray(tray *trayApplication) {
 	tray.close()
 	activeTray = nil
-	// Destroying the tray posts WM_QUIT. Do not leak it into the next test's
-	// modal message loop when Go reuses this Windows thread.
+	// Windows synthesizes WM_QUIT once pending messages have been removed.
+	// Drain this finished UI test's queue before Go reuses its thread.
 	var message nativeMessage
 	for {
-		found, _, _ := user32.NewProc("PeekMessageW").Call(uintptr(unsafe.Pointer(&message)), 0, 0x12, 0x12, 1)
+		found, _, _ := user32.NewProc("PeekMessageW").Call(uintptr(unsafe.Pointer(&message)), 0, 0, 0, 1)
 		if found == 0 {
 			return
 		}

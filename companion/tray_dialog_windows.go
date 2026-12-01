@@ -41,6 +41,7 @@ type dialogContent struct {
 	title, body, confirm string
 	dismiss              string
 	tone                 int
+	refreshBody          func() string
 }
 
 // The three WORDs after DLGTEMPLATE specify no menu, default dialog class and
@@ -64,6 +65,7 @@ type companionDialog struct {
 	content                   dialogContent
 	width, height, cardHeight int
 	initErr                   error
+	body                      windows.HWND
 }
 
 func updateDialogContent(result updateCheckResult) dialogContent {
@@ -140,6 +142,10 @@ func companionDialogProc(hwnd windows.HWND, message uint32, wParam, lParam uintp
 			return 0
 		}
 		id := int(lowWord(wParam))
+		if id == idRefresh && d.content.refreshBody != nil {
+			d.updateLogBody(d.content.refreshBody())
+			return 1
+		}
 		if id == idDialogCancel || id == idDialogOK || (id == idYes && d.content.confirm != "") {
 			procEndDialog.Call(uintptr(hwnd), uintptr(id))
 			return 1
@@ -184,19 +190,26 @@ func (d *companionDialog) init() error {
 		return fmt.Errorf("get dialog monitor: %w", err)
 	}
 	logical := func(px int32) int { return int(px) * 96 / s.dpi }
-	d.width = min(520, logical(info.Work.Right-info.Work.Left)-32)
-	dc, _, _ := procGetDC.Call(uintptr(v.hwnd))
-	if dc == 0 {
-		return fmt.Errorf("get dialog drawing context")
+	preferredWidth := 520
+	if d.content.refreshBody != nil {
+		preferredWidth = 820
 	}
-	textRect := s.rect(0, 0, d.width-88, 0)
-	text := utf16(d.content.body)
-	oldFont, _, _ := procSelectObject.Call(dc, s.body)
-	procDrawText.Call(dc, uintptr(unsafe.Pointer(text)), ^uintptr(0), uintptr(unsafe.Pointer(&textRect)), 0x400|0x10|0x800)
-	procSelectObject.Call(dc, oldFont)
-	procReleaseDC.Call(uintptr(v.hwnd), dc)
-	bodyHeight := max(44, (int(textRect.Bottom)*96+s.dpi-1)/s.dpi)
+	d.width = min(preferredWidth, logical(info.Work.Right-info.Work.Left)-32)
 	availableBody := max(44, min(320, logical(info.Work.Bottom-info.Work.Top)-300))
+	bodyHeight := availableBody
+	if d.content.refreshBody == nil {
+		dc, _, _ := procGetDC.Call(uintptr(v.hwnd))
+		if dc == 0 {
+			return fmt.Errorf("get dialog drawing context")
+		}
+		textRect := s.rect(0, 0, d.width-88, 0)
+		text := utf16(d.content.body)
+		oldFont, _, _ := procSelectObject.Call(dc, s.body)
+		procDrawText.Call(dc, uintptr(unsafe.Pointer(text)), ^uintptr(0), uintptr(unsafe.Pointer(&textRect)), 0x400|0x10|0x800)
+		procSelectObject.Call(dc, oldFont)
+		procReleaseDC.Call(uintptr(v.hwnd), dc)
+		bodyHeight = max(44, (int(textRect.Bottom)*96+s.dpi-1)/s.dpi)
+	}
 	d.cardHeight = min(bodyHeight, availableBody) + 40
 	d.height = 104 + d.cardHeight + 88
 	outer := s.rect(0, 0, d.width, d.height)
@@ -212,17 +225,27 @@ func (d *companionDialog) init() error {
 	v.label("JONA HOMELAB", 92, 28, d.width-116, 18, s.caption, trayMuted, trayBackground)
 	v.label(d.content.title, 90, 49, d.width-114, 30, s.heading, trayText, trayBackground)
 	class, style := "STATIC", uint32(wsChild|wsVisible|0x80)
-	if bodyHeight > availableBody {
+	if d.content.refreshBody != nil || bodyHeight > availableBody {
 		class, style = "EDIT", wsChild|wsVisible|wsTabStop|0x00200000|esReadOnly|0x4|0x40
 	}
 	bodyText := d.content.body
-	if class == "EDIT" {
+	if d.content.refreshBody != nil {
+		bodyText = ""
+	} else if class == "EDIT" {
 		bodyText = strings.ReplaceAll(strings.ReplaceAll(bodyText, "\r\n", "\n"), "\n", "\r\n")
 	}
-	body := v.newControl(class, bodyText, style, 0, 44, 124, d.width-88, d.cardHeight-40, 0)
-	s.controls[body] = trayControlStyle{foreground: trayText, background: traySurface}
+	d.body = v.newControl(class, bodyText, style, 0, 44, 124, d.width-88, d.cardHeight-40, 0)
+	s.controls[d.body] = trayControlStyle{foreground: trayText, background: traySurface}
+	if d.content.refreshBody != nil {
+		procSendMessage.Call(uintptr(d.body), wmSetFont, s.mono, 1)
+		d.updateLogBody(d.content.body)
+	}
 	v.label("Companion", 24, d.height-48, 160, 20, s.small, trayMuted, trayBackground)
 	primaryID, primaryText := idDialogOK, "Got it"
+	if d.content.refreshBody != nil {
+		primaryText = "Close"
+		v.button("Refresh", d.width-260, d.height-64, 100, 40, idRefresh, trayBackground)
+	}
 	if d.content.confirm != "" {
 		primaryID, primaryText = idYes, d.content.confirm
 	}
@@ -242,6 +265,12 @@ func (d *companionDialog) init() error {
 	procSendMessage.Call(uintptr(v.hwnd), 0x0401, uintptr(defaultID), 0) // DM_SETDEFID
 	procSetFocus.Call(uintptr(focus))
 	return nil
+}
+
+func (d *companionDialog) updateLogBody(text string) {
+	setWindowText(d.body, strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\n", "\r\n"))
+	procSendMessage.Call(uintptr(d.body), 0x00b1, 0x7fffffff, 0x7fffffff) // EM_SETSEL
+	procSendMessage.Call(uintptr(d.body), 0x00b7, 0, 0)                   // EM_SCROLLCARET
 }
 
 func (d *companionDialog) paint(dc uintptr) {

@@ -55,22 +55,27 @@ func diagnosticsArguments(script string) string {
 	return strings.Join(args, " ")
 }
 
-func runDiagnosticsProcess(owner windows.HWND, powershell, script, verb string) error {
-	// The tray stays unprivileged. Elevate only this read-only collection, which
-	// must also work while the service is stopped and write beside the executable.
+func startShellProcess(info *shellExecuteInfo) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED|windows.COINIT_DISABLE_OLE1DDE); err != nil && err != syscall.Errno(1) {
-		return fmt.Errorf("initialize diagnostics launcher: %w", err)
+		return fmt.Errorf("initialize Windows Shell: %w", err)
 	}
 	defer windows.CoUninitialize()
+	info.Size = uint32(unsafe.Sizeof(*info))
+	if ok, _, err := procShellExecuteEx.Call(uintptr(unsafe.Pointer(info))); ok == 0 {
+		return err
+	}
+	return nil
+}
+
+func runDiagnosticsProcess(owner windows.HWND, powershell, script, verb string) error {
 	info := shellExecuteInfo{
 		Mask:   0x40 | 0x100 | 0x400, // NOCLOSEPROCESS | NOASYNC | FLAG_NO_UI
 		Window: owner, Verb: utf16(verb), File: utf16(powershell),
 		Parameters: utf16(diagnosticsArguments(script)), Directory: utf16(filepath.Dir(script)), Show: swHide,
 	}
-	info.Size = uint32(unsafe.Sizeof(info))
-	if ok, _, err := procShellExecuteEx.Call(uintptr(unsafe.Pointer(&info))); ok == 0 {
+	if err := startShellProcess(&info); err != nil {
 		return fmt.Errorf("start diagnostics: %w", err)
 	}
 	if info.Process == 0 {
@@ -122,16 +127,9 @@ func openDiagnosticsFolder(owner windows.HWND, directory string) error {
 	if !info.IsDir() {
 		return errors.New("the diagnostics folder is no longer a directory")
 	}
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED|windows.COINIT_DISABLE_OLE1DDE); err != nil && err != syscall.Errno(1) {
-		return fmt.Errorf("initialize folder launcher: %w", err)
-	}
-	defer windows.CoUninitialize()
 	// Pass the directory as a literal Shell item, without a command shell or UAC.
 	launch := shellExecuteInfo{Mask: 0x100 | 0x400, Window: owner, Verb: utf16("open"), File: utf16(directory), Show: swShow}
-	launch.Size = uint32(unsafe.Sizeof(launch))
-	if ok, _, err := procShellExecuteEx.Call(uintptr(unsafe.Pointer(&launch))); ok == 0 {
+	if err := startShellProcess(&launch); err != nil {
 		return fmt.Errorf("open diagnostics folder: %w", err)
 	}
 	return nil

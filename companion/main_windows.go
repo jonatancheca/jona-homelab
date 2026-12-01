@@ -27,6 +27,8 @@ func main() {
 			showTrayError(err)
 			os.Exit(1)
 		}
+	case "--logs":
+		showStandaloneDialog(recentLogsDialog(readLocalServiceLogs()))
 	case "--update":
 		os.Exit(runUpdater(args[1:]))
 	case "--service":
@@ -36,7 +38,7 @@ func main() {
 			os.Exit(1)
 		}
 	default:
-		fmt.Fprintln(os.Stderr, "Usage: JonaHomelab.Companion.exe [--service|--tray|--show|--update|--console --simulate-shutdown <directory>]")
+		fmt.Fprintln(os.Stderr, "Usage: JonaHomelab.Companion.exe [--service|--tray|--show|--logs|--update|--console --simulate-shutdown <directory>]")
 		os.Exit(2)
 	}
 }

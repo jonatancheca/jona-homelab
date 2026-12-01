@@ -77,6 +77,7 @@ const (
 	idCode        = 1006
 	idDiagnostics = 1007
 	idToggleCode  = 1008
+	idRecentLogs  = 1009
 )
 
 type trayEventKind uint8
@@ -268,6 +269,10 @@ func showExistingTray() error {
 var activeTray *trayApplication
 
 func showTrayError(err error) {
+	showStandaloneDialog(dialogContent{title: "Companion could not start", body: err.Error(), tone: dialogError})
+}
+
+func showStandaloneDialog(content dialogContent) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	tray := &trayApplication{}
@@ -276,7 +281,7 @@ func showTrayError(err error) {
 	defer tray.theme.close()
 	_ = tray.icons.init(tray.theme.dpi)
 	defer tray.icons.close()
-	tray.showDialog(dialogContent{title: "Companion could not start", body: err.Error(), tone: dialogError})
+	tray.showDialog(content)
 }
 
 func (t *trayApplication) create() error {
@@ -344,6 +349,7 @@ func (t *trayApplication) createControls() {
 	t.label("Keep it private. This code grants control of this PC.", 56, 390, 548, 18, t.theme.small, trayMuted, traySurface)
 
 	t.label("Server activity", 56, 452, 250, 24, t.theme.heading, trayText, traySurface)
+	t.button("View logs", 478, 444, 126, 34, idRecentLogs, traySurface)
 	t.lastCall = t.label("Last server call: Never", 56, 486, 548, 22, t.font, trayText, traySurface)
 	t.details = t.label("Discovering local network...", 56, 518, 548, 20, t.theme.small, trayMuted, traySurface)
 
@@ -501,6 +507,8 @@ func (t *trayApplication) command(id int) {
 		t.startAction("refresh")
 	case idUpdate:
 		t.startAction("update")
+	case idRecentLogs:
+		t.openRecentLogs()
 	case idDiagnostics:
 		t.startAction("diagnostics")
 	case idExit:

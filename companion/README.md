@@ -2,7 +2,7 @@
 
 Para CachyOS x86_64 con KDE Plasma, consulta la [guía del paquete pacman](cachyos/README.md).
 
-Servicio Windows 11 x64 para consultar estado y apagar un PC desde Jona Homelab. Ejecutable Go autocontenido, sin .NET. El servicio funciona aunque no haya una sesión iniciada; la bandeja solo muestra el código de emparejado y el estado.
+Servicio Windows 11 x64 para consultar estado y apagar un PC desde Jona Homelab. Ejecutable Go autocontenido, sin .NET. El servicio funciona aunque no haya una sesión iniciada; la bandeja permite consultar el estado y gestionar el Companion localmente.
 
 ## Instalar
 
@@ -52,6 +52,8 @@ La conexión sale del servidor de Jona Homelab. Ese servidor debe alcanzar el PC
 El protocolo firma peticiones y respuestas con HMAC-SHA256, rechaza repeticiones y no devuelve la clave a la web. El secreto se guarda con DPAPI de máquina y ACL para administradores/SYSTEM. La bandeja accede mediante un canal local con límite de espera, inaccesible desde la red.
 
 ## Trazas y diagnóstico
+
+Pulsa **View logs** en la ventana del Companion para ver las últimas 100 entradas del registro del servicio. **Refresh** vuelve a leerlas. El visor funciona con el servicio parado, incluye el archivo anterior si el registro acaba de rotar y solicita permiso de administrador cuando Windows lo requiere.
 
 Desde la carpeta extraída o `C:\Program Files\JonaHomelabCompanion\current`, ejecuta:
 

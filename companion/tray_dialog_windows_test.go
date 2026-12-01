@@ -98,6 +98,7 @@ func TestCompanionNativeDialogs(t *testing.T) {
 		action  string
 		want    int32
 	}{
+		{"recent-logs-refresh", 96, dialogContent{title: "Recent service logs", body: "First event", refreshBody: func() string { return "New event" }}, "refresh-logs", idDialogCancel},
 		{"up-to-date-100", 96, updateDialogContent(updateCheckResult{}), "enter", idDialogOK},
 		{"up-to-date-150", 144, updateDialogContent(updateCheckResult{}), "escape", idDialogCancel},
 		{"up-to-date-200", 192, updateDialogContent(updateCheckResult{}), "close", idDialogCancel},
@@ -153,6 +154,16 @@ func TestCompanionNativeDialogs(t *testing.T) {
 				}
 				focus, _, _ := procGetFocus.Call()
 				switch test.action {
+				case "refresh-logs":
+					button, _, _ := getDlgItem.Call(uintptr(owner.dialog), idRefresh)
+					if button == 0 || windowText(d.body) != "First event" {
+						t.Error("initial log view or refresh button missing")
+					}
+					procSendMessage.Call(button, 0x00f5, 0, 0) // BM_CLICK
+					if windowText(d.body) != "New event" {
+						t.Error("refresh did not update the open log viewer")
+					}
+					procPostMessage.Call(uintptr(owner.dialog), wmClose, 0, 0)
 				case "close":
 					procPostMessage.Call(uintptr(owner.dialog), wmClose, 0, 0)
 				case "escape":
@@ -232,9 +243,13 @@ func TestCompanionDiagnosticsControls(t *testing.T) {
 	if enabled == 0 {
 		t.Fatal("diagnostics must remain available when the service is offline")
 	}
+	logs, _, _ := getDlgItem.Call(uintptr(tray.hwnd), idRecentLogs)
+	if enabled, _, _ := user32.NewProc("IsWindowEnabled").Call(logs); logs == 0 || enabled == 0 {
+		t.Fatal("recent logs must remain available when the service is offline")
+	}
 	var client, bounds nativeRect
 	user32.NewProc("GetClientRect").Call(uintptr(tray.hwnd), uintptr(unsafe.Pointer(&client)))
-	for _, control := range []windows.HWND{tray.update, tray.diagnostics, tray.version} {
+	for _, control := range []windows.HWND{tray.update, tray.diagnostics, tray.version, windows.HWND(logs)} {
 		procGetWindowRect.Call(uintptr(control), uintptr(unsafe.Pointer(&bounds)))
 		user32.NewProc("MapWindowPoints").Call(0, uintptr(tray.hwnd), uintptr(unsafe.Pointer(&bounds)), 2)
 		if bounds.Left < 0 || bounds.Top < 0 || bounds.Right > client.Right || bounds.Bottom > client.Bottom {

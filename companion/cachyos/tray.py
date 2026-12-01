@@ -5,18 +5,91 @@ import sys
 import zipfile
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QProcess, QTimer, QUrl, Slot
+from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Qt, QTimer, QUrl, Slot
 from PySide6.QtDBus import QDBusConnection, QDBusInterface
 from PySide6.QtGui import QIcon
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkProxy, QNetworkRequest
 from PySide6.QtWidgets import (
-    QApplication, QFileDialog, QLabel, QMenu, QMessageBox, QPushButton,
+    QApplication, QDialog, QDialogButtonBox, QFileDialog, QLabel, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
     QSystemTrayIcon, QVBoxLayout, QWidget,
 )
 
 TITLE = "Jona Homelab Companion"
 BUS = "org.jonahomelab.CompanionTray"
 BINARY = "/usr/bin/jona-homelab-companion"
+
+
+class RecentLogsDialog(QDialog):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("Registros recientes del servicio")
+        self.resize(800, 440)
+        layout = QVBoxLayout(self)
+        self.entries = QPlainTextEdit(self)
+        self.entries.setReadOnly(True)
+        layout.addWidget(self.entries)
+        self.status = QLabel(self)
+        self.status.setWordWrap(True)
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(self.status)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        self.reload = buttons.addButton("Actualizar", QDialogButtonBox.ButtonRole.ActionRole)
+        self.reload.clicked.connect(self.refresh)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.reader = QProcess(self)
+        environment = QProcessEnvironment.systemEnvironment()
+        environment.insert("LC_ALL", "C")
+        self.reader.setProcessEnvironment(environment)
+        self.reader.finished.connect(self.read_finished)
+        self.reader.errorOccurred.connect(self.read_error)
+        self.finished.connect(self.stop_reading)
+        self.elevated = False
+
+    def refresh(self):
+        self.read_journal(False)
+
+    def read_journal(self, elevated):
+        self.elevated = elevated
+        self.reload.setEnabled(False)
+        self.status.setText("Esperando autorización…" if elevated else "Leyendo registros…")
+        program = "/usr/bin/journalctl"
+        args = ["--system", "--no-pager", "-u", "jona-homelab-companion.service", "-n", "100", "-o", "short-iso"]
+        if elevated:
+            args.insert(0, program)
+            program = "/usr/bin/pkexec"
+        self.reader.start(program, args)
+
+    def read_finished(self, code, exit_status):
+        output = bytes(self.reader.readAllStandardOutput()).decode(errors="replace").rstrip()
+        error = bytes(self.reader.readAllStandardError()).decode(errors="replace").strip()
+        if not self.isVisible():
+            return
+        if not self.elevated and any(hint in error.lower() for hint in
+                                     ("insufficient permissions", "permission denied", "not seeing messages from")):
+            self.read_journal(True)
+            return
+        self.reload.setEnabled(True)
+        if code != 0 or exit_status == QProcess.ExitStatus.CrashExit:
+            if self.elevated and code in (126, 127):
+                self.status.setText("No se ha autorizado la lectura del diario.")
+            else:
+                self.status.setText(error or "No se pudo leer el diario del servicio.")
+            return
+        empty = not output or output == "-- No entries --"
+        self.entries.setPlainText("" if empty else output)
+        scroll = self.entries.verticalScrollBar()
+        scroll.setValue(scroll.maximum())
+        self.status.setText("Todavía no hay entradas del servicio." if empty else "")
+
+    def read_error(self, error):
+        if error == QProcess.ProcessError.FailedToStart:
+            self.status.setText("No se pudo abrir el lector del diario: " + self.reader.errorString())
+            self.reload.setEnabled(True)
+
+    def stop_reading(self):
+        if self.reader.state() != QProcess.ProcessState.NotRunning:
+            self.reader.close()
 
 
 class Window(QWidget):
@@ -37,7 +110,11 @@ class Window(QWidget):
             button.clicked.connect(lambda checked=False, name=action: self.run_action(name))
             self.buttons.append(button)
             layout.addWidget(button)
+        logs = QPushButton("Ver registros")
+        logs.clicked.connect(self.show_logs)
+        layout.addWidget(logs)
         layout.addWidget(self.notice)
+        self.logs = RecentLogsDialog(self)
         self.network = QNetworkAccessManager(self)
         self.network.setProxy(QNetworkProxy(QNetworkProxy.ProxyType.NoProxy))
         self.network.finished.connect(self.health_finished)
@@ -69,6 +146,11 @@ class Window(QWidget):
             pass
         self.status.setText(label)
         reply.deleteLater()
+
+    def show_logs(self):
+        self.logs.open()
+        if self.logs.reader.state() == QProcess.ProcessState.NotRunning:
+            self.logs.refresh()
 
     def run_action(self, action):
         if self.process is not None:
