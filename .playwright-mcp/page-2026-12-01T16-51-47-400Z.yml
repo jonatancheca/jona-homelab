@@ -1,0 +1,175 @@
+- generic [ref=f2e3]:
+  - link "Skip to content" [ref=f2e4] [cursor=pointer]:
+    - /url: "#main"
+  - main [ref=f2e6]:
+    - region "My devices" [ref=f2e7]:
+      - generic [ref=f2e8]:
+        - generic [ref=f2e9]:
+          - heading "My devices" [level=1] [ref=f2e10]
+          - generic [ref=f2e11]: "3"
+        - generic [ref=f2e12]:
+          - button "Refresh status" [disabled] [ref=f2e13]
+          - searchbox "Search devices" [ref=f2e18]
+          - button "Add device" [ref=f2e19] [cursor=pointer]
+      - generic [ref=f2e22]:
+        - article "Gaming / IA - Windows" [ref=f2e23]:
+          - generic [ref=f2e24]:
+            - strong [ref=f2e28]: Gaming / IA - Windows
+            - generic [ref=f2e29]:
+              - button "Edit Gaming / IA - Windows" [ref=f2e30] [cursor=pointer]
+              - button "Delete Gaming / IA - Windows" [ref=f2e33] [cursor=pointer]
+          - 'generic "Status: Checking…" [ref=f2e36]':
+            - generic [ref=f2e37]: Checking…
+            - generic [ref=f2e39]: Remote not checked
+          - paragraph [ref=f2e42]: MAC ADDRESS
+          - code [ref=f2e43]: 34:5A:60:0D:C8:F8
+          - paragraph [ref=f2e44]: Companion · jona-pc-25
+          - region "Versión de Companion" [ref=f2e45]:
+            - generic [ref=f2e46]:
+              - strong [ref=f2e47]: Companion
+              - generic [ref=f2e48]: No comprobado
+            - paragraph [ref=f2e49]:
+              - text: "Instalada:"
+              - code [ref=f2e50]: No comprobada
+              - text: "Última publicada:"
+              - code [ref=f2e51]: No comprobada
+          - generic [ref=f2e52]: No packets sent
+          - generic [ref=f2e56]:
+            - button "Wake" [ref=f2e57] [cursor=pointer]
+            - button "Power options" [disabled] [ref=f2e60]
+        - article "Gaming / IA Linux" [ref=f2e63]:
+          - generic [ref=f2e64]:
+            - strong [ref=f2e68]: Gaming / IA Linux
+            - generic [ref=f2e69]:
+              - button "Edit Gaming / IA Linux" [ref=f2e70] [cursor=pointer]
+              - button "Delete Gaming / IA Linux" [ref=f2e73] [cursor=pointer]
+          - 'generic "Status: Checking…" [ref=f2e76]':
+            - generic [ref=f2e77]: Checking…
+            - generic [ref=f2e79]: Remote not checked
+          - paragraph [ref=f2e82]: MAC ADDRESS
+          - code [ref=f2e83]: 34:5A:60:0D:C8:F8
+          - paragraph [ref=f2e84]: Companion · cachyos-26.lan
+          - region "Versión de Companion" [ref=f2e85]:
+            - generic [ref=f2e86]:
+              - strong [ref=f2e87]: Companion
+              - generic [ref=f2e88]: No comprobado
+            - paragraph [ref=f2e89]:
+              - text: "Instalada:"
+              - code [ref=f2e90]: No comprobada
+              - text: "Última publicada:"
+              - code [ref=f2e91]: No comprobada
+          - generic [ref=f2e92]: No packets sent
+          - generic [ref=f2e96]:
+            - button "Wake" [ref=f2e97] [cursor=pointer]
+            - button "Power options" [disabled] [ref=f2e100]
+        - article "Working" [ref=f2e103]:
+          - generic [ref=f2e104]:
+            - strong [ref=f2e108]: Working
+            - generic [ref=f2e109]:
+              - button "Edit Working" [ref=f2e110] [cursor=pointer]
+              - button "Delete Working" [ref=f2e113] [cursor=pointer]
+          - 'generic "Status: Checking…" [ref=f2e116]':
+            - generic [ref=f2e117]: Checking…
+            - generic [ref=f2e119]: Remote not checked
+          - paragraph [ref=f2e122]: MAC ADDRESS
+          - code [ref=f2e123]: 34:5A:60:2C:E6:6F
+          - paragraph [ref=f2e124]: Companion · haleycheca10
+          - region "Versión de Companion" [ref=f2e125]:
+            - generic [ref=f2e126]:
+              - strong [ref=f2e127]: Companion
+              - generic [ref=f2e128]: No comprobado
+            - paragraph [ref=f2e129]:
+              - text: "Instalada:"
+              - code [ref=f2e130]: No comprobada
+              - text: "Última publicada:"
+              - code [ref=f2e131]: No comprobada
+          - generic [ref=f2e132]: "Last sent: 04/10/2026, 11:10"
+          - generic [ref=f2e136]:
+            - button "Wake" [ref=f2e137] [cursor=pointer]
+            - button "Power options" [disabled] [ref=f2e140]
+        - button "Add another device A name. A MAC. Done." [ref=f2e143] [cursor=pointer]:
+          - strong [ref=f2e147]: Add another device
+          - generic [ref=f2e148]: A name. A MAC. Done.
+    - complementary [ref=f2e149]:
+      - paragraph [ref=f2e154]: The device must have Wake-on-LAN enabled and be connected via Ethernet. “Packet sent” confirms the packet was sent, not that the device has started.
+    - region "Favoritos" [ref=f2e155]:
+      - generic [ref=f2e156]:
+        - generic [ref=f2e157]:
+          - generic [ref=f2e158]:
+            - heading "Favoritos" [level=2] [ref=f2e159]
+            - generic [ref=f2e162]: "8"
+          - paragraph [ref=f2e163]: Tus servicios del homelab, a un clic.
+        - button "Añadir favorito" [ref=f2e164] [cursor=pointer]
+      - generic [ref=f2e167]:
+        - article "Chat LLMs" [ref=f2e168]:
+          - link "Abrir Chat LLMs (nueva pestaña)" [ref=f2e169] [cursor=pointer]:
+            - /url: https://chat.jonatancheca.com/
+            - generic [ref=f2e173]:
+              - strong [ref=f2e174]: Chat LLMs
+              - generic [ref=f2e175]: https://chat.jonatancheca.com/
+          - generic [ref=f2e178]:
+            - button "Editar favorito Chat LLMs" [ref=f2e179] [cursor=pointer]
+            - button "Eliminar favorito Chat LLMs" [ref=f2e182] [cursor=pointer]
+        - article "Llama" [ref=f2e185]:
+          - link "Abrir Llama (nueva pestaña)" [ref=f2e186] [cursor=pointer]:
+            - /url: https://llama.jonatancheca.com/
+            - generic [ref=f2e190]:
+              - strong [ref=f2e191]: Llama
+              - generic [ref=f2e192]: https://llama.jonatancheca.com/
+          - generic [ref=f2e195]:
+            - button "Editar favorito Llama" [ref=f2e196] [cursor=pointer]
+            - button "Eliminar favorito Llama" [ref=f2e199] [cursor=pointer]
+        - article "pi-hole" [ref=f2e202]:
+          - link "Abrir pi-hole (nueva pestaña)" [ref=f2e203] [cursor=pointer]:
+            - /url: https://pi-hole.jonatancheca.com/admin/login
+            - generic [ref=f2e207]:
+              - strong [ref=f2e208]: pi-hole
+              - generic [ref=f2e209]: https://pi-hole.jonatancheca.com/admin/login
+          - generic [ref=f2e212]:
+            - button "Editar favorito pi-hole" [ref=f2e213] [cursor=pointer]
+            - button "Eliminar favorito pi-hole" [ref=f2e216] [cursor=pointer]
+        - article "Server load" [ref=f2e219]:
+          - link "Abrir Server load (nueva pestaña)" [ref=f2e220] [cursor=pointer]:
+            - /url: https://netdata-homelab01.jonatancheca.com/
+            - generic [ref=f2e224]:
+              - strong [ref=f2e225]: Server load
+              - generic [ref=f2e226]: https://netdata-homelab01.jonatancheca.com/
+          - generic [ref=f2e229]:
+            - button "Editar favorito Server load" [ref=f2e230] [cursor=pointer]
+            - button "Eliminar favorito Server load" [ref=f2e233] [cursor=pointer]
+        - article "SSH" [ref=f2e236]:
+          - link "Abrir SSH (nueva pestaña)" [ref=f2e237] [cursor=pointer]:
+            - /url: https://ssh-homelab01.jonatancheca.com/
+            - generic [ref=f2e241]:
+              - strong [ref=f2e242]: SSH
+              - generic [ref=f2e243]: https://ssh-homelab01.jonatancheca.com/
+          - generic [ref=f2e246]:
+            - button "Editar favorito SSH" [ref=f2e247] [cursor=pointer]
+            - button "Eliminar favorito SSH" [ref=f2e250] [cursor=pointer]
+        - article "status / uptime" [ref=f2e253]:
+          - link "Abrir status / uptime (nueva pestaña)" [ref=f2e254] [cursor=pointer]:
+            - /url: https://status.jonatancheca.com/
+            - generic [ref=f2e258]:
+              - strong [ref=f2e259]: status / uptime
+              - generic [ref=f2e260]: https://status.jonatancheca.com/
+          - generic [ref=f2e263]:
+            - button "Editar favorito status / uptime" [ref=f2e264] [cursor=pointer]
+            - button "Eliminar favorito status / uptime" [ref=f2e267] [cursor=pointer]
+        - article "Vaultwarden" [ref=f2e270]:
+          - link "Abrir Vaultwarden (nueva pestaña)" [ref=f2e271] [cursor=pointer]:
+            - /url: https://passwords.jonatancheca.com/
+            - generic [ref=f2e275]:
+              - strong [ref=f2e276]: Vaultwarden
+              - generic [ref=f2e277]: https://passwords.jonatancheca.com/
+          - generic [ref=f2e280]:
+            - button "Editar favorito Vaultwarden" [ref=f2e281] [cursor=pointer]
+            - button "Eliminar favorito Vaultwarden" [ref=f2e284] [cursor=pointer]
+        - article "Vaultwarden 2" [ref=f2e287]:
+          - link "Abrir Vaultwarden 2 (nueva pestaña)" [ref=f2e288] [cursor=pointer]:
+            - /url: https://passwords2.jonatancheca.com/
+            - generic [ref=f2e292]:
+              - strong [ref=f2e293]: Vaultwarden 2
+              - generic [ref=f2e294]: https://passwords2.jonatancheca.com/
+          - generic [ref=f2e297]:
+            - button "Editar favorito Vaultwarden 2" [ref=f2e298] [cursor=pointer]
+            - button "Eliminar favorito Vaultwarden 2" [ref=f2e301] [cursor=pointer]
