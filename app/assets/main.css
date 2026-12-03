@@ -102,6 +102,7 @@ input::placeholder { color: #a0a7a2; }
 .remote-method strong { font-size: 12px; }
 .remote-method small { color: #78867c; font-size: 10px; line-height: 1.55; font-weight: 400; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; padding-top: 25px; margin-top: 24px; border-top: 1px solid #edf0ed; }
+.power-dialog-actions { flex-wrap: wrap; }
 .form-error { color: #aa4d46; background: #fcf0ee; padding: 12px; border-radius: 6px; font-size: 12px; line-height: 1.7; }
 .danger { background: #aa5149; color: #fff; }
 .delete-symbol { background: #fcf0ee; color: #ac635b; border-color: #f3dfdc; }

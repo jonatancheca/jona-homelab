@@ -6,6 +6,7 @@ pkgdesc="Jona Homelab Companion service and KDE Plasma tray"
 arch=('x86_64')
 url='https://github.com/jonatancheca/jona-homelab'
 depends=('systemd' 'pacman' 'libarchive' 'polkit' 'python' 'pyside6')
+optdepends=('libkscreen: wake displays in KDE Plasma Wayland')
 options=('!strip' '!debug')
 install=companion.install
 

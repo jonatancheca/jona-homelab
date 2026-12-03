@@ -13,7 +13,7 @@ const MAX_OUTPUT_BYTES = 64 * 1024
 export type CommandRunner = (command: string, args: string[], timeoutMs: number) => Promise<boolean>
 export type CompanionCommand = 'status' | 'shutdown-safe' | 'shutdown-force' | 'sleep' | 'hibernate'
 export type CompanionRunner = (device: Device, secret: string, command: CompanionCommand) => Promise<boolean>
-export interface CompanionReply { ready: boolean, version: string | null, displayVersion?: string, platform?: 'windows-x64' | 'cachyos-x64', remoteUpdate: boolean, operation?: CompanionOperation }
+export interface CompanionReply { ready: boolean, version: string | null, displayVersion?: string, platform?: 'windows-x64' | 'cachyos-x64', remoteUpdate: boolean, wakeDisplay?: boolean, operation?: CompanionOperation }
 export type CompanionStatusRunner = (device: Device, secret: string, command: CompanionCommand) => Promise<boolean | CompanionReply>
 
 export const runCommand: CommandRunner = (command, args, timeoutMs) => new Promise((resolve) => {
@@ -140,7 +140,7 @@ export async function readCompanionStatus(device: Device, secret: string, fetche
         updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : undefined }
     }
   }
-  return { ready: payload.ready === true, version, displayVersion, platform: payload.platform === 'cachyos-x64' ? 'cachyos-x64' : 'windows-x64', remoteUpdate: payload.remoteUpdate === true, operation }
+  return { ready: payload.ready === true, version, displayVersion, platform: payload.platform === 'cachyos-x64' ? 'cachyos-x64' : 'windows-x64', remoteUpdate: payload.remoteUpdate === true, wakeDisplay: payload.wakeDisplay === true, operation }
 }
 
 const readStatus: CompanionStatusRunner = async (device, secret) => {
@@ -172,6 +172,7 @@ export async function checkDeviceStatus(
     displayVersion: typeof reply === 'object' ? reply.displayVersion : undefined,
     platform: typeof reply === 'object' ? reply.platform : undefined,
     remoteUpdate: typeof reply === 'object' && reply.remoteUpdate, state: 'unknown' as const,
+    wakeDisplay: typeof reply === 'object' && reply.wakeDisplay === true,
     operation: typeof reply === 'object' ? reply.operation : undefined,
   } : undefined
   const checkedAt = new Date().toISOString()
@@ -218,6 +219,17 @@ export async function sendShutdownCommand(
   if (!ssh) throw new AppError(503, 'SSH shutdown is not configured on the homelab server.')
   const accepted = await runner('ssh', sshArguments(device, ssh, force ? 'shutdown-force' : 'shutdown-safe'), SSH_TIMEOUT_MS)
   if (!accepted) throw new Error('SSH command failed')
+}
+
+export async function sendWakeDisplayCommand(device: Device, secret: string): Promise<void> {
+  try {
+    const payload = await requestCompanionPayload(device, secret, '/v1/wake-display', '{}', fetch, Date.now, 8000)
+    if (payload.accepted === true) return
+  }
+  catch (error) {
+    if (error instanceof AppError) throw error
+  }
+  throw new AppError(502, 'Companion could not wake the display. Check device status and Companion diagnostics.')
 }
 
 export async function sendPowerCommand(device: Device, input: PowerInput, ssh: Settings['ssh'], secret?: string, companionRunner: CompanionRunner = requestCompanion): Promise<void> {

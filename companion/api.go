@@ -19,6 +19,7 @@ type runtimeState struct {
 	replay    *replayGuard
 	shutdown  *shutdownExecutor
 	updates   *updateCoordinator
+	display   sync.Mutex
 	simulated bool
 }
 
@@ -37,6 +38,7 @@ func (r *runtimeState) handler() http.Handler {
 	mux.HandleFunc("/v1/status", r.status)
 	mux.HandleFunc("/v1/shutdown", r.shutdownRequest)
 	mux.HandleFunc("/v1/power", r.powerRequest)
+	mux.HandleFunc("/v1/wake-display", r.wakeDisplayRequest)
 	mux.HandleFunc("/v1/update", r.updateRequest)
 	return http.MaxBytesHandler(mux, 64*1024)
 }
@@ -65,6 +67,7 @@ func (r *runtimeState) status(writer http.ResponseWriter, request *http.Request)
 	responseBody, _ := json.Marshal(map[string]any{
 		"ready": true, "version": releaseVersion(), "displayVersion": companionVersion(), "accepted": true,
 		"platform": companionPlatform, "remoteUpdate": !r.simulated, "update": readUpdateStatus(),
+		"wakeDisplay": canWakeDisplay(),
 	})
 	r.writeSigned(writer, http.StatusOK, nonce, responseBody)
 }
@@ -79,8 +82,7 @@ func (r *runtimeState) updateRequest(writer http.ResponseWriter, request *http.R
 		writePlainStatus(writer, status)
 		return
 	}
-	var input map[string]json.RawMessage
-	if json.Unmarshal([]byte(body), &input) != nil || input == nil || len(input) != 0 {
+	if !isEmptyObject(body) {
 		r.writeSigned(writer, http.StatusBadRequest, nonce, []byte(`{"error":"Expected an empty object."}`))
 		return
 	}
@@ -105,6 +107,44 @@ func (r *runtimeState) updateRequest(writer http.ResponseWriter, request *http.R
 		status = http.StatusAccepted
 	}
 	r.writeSigned(writer, status, nonce, response)
+}
+
+func isEmptyObject(body string) bool {
+	var input map[string]json.RawMessage
+	return json.Unmarshal([]byte(body), &input) == nil && input != nil && len(input) == 0
+}
+
+func (r *runtimeState) wakeDisplayRequest(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		writePlainStatus(writer, http.StatusMethodNotAllowed)
+		return
+	}
+	body, nonce, status, ok := r.authenticate(request, true)
+	if !ok {
+		writePlainStatus(writer, status)
+		return
+	}
+	if !isEmptyObject(body) {
+		r.writeSigned(writer, http.StatusBadRequest, nonce, []byte(`{"error":"Expected an empty object."}`))
+		return
+	}
+	if !r.display.TryLock() {
+		r.writeSigned(writer, http.StatusConflict, nonce, []byte(`{"error":"A display wake request is already in progress."}`))
+		return
+	}
+	defer r.display.Unlock()
+	r.config.recordServerCall(time.Now())
+	if err := wakeDisplay(); err != nil {
+		logEvent("display.wake.failed", map[string]any{"error": err.Error()})
+		if errors.Is(err, errPowerUnsupported) {
+			r.writeSigned(writer, http.StatusConflict, nonce, []byte(`{"error":"Wake display requires an active KDE Plasma Wayland session on CachyOS."}`))
+		} else {
+			r.writeSigned(writer, http.StatusBadGateway, nonce, []byte(`{"error":"Display wake failed. Check Companion diagnostics."}`))
+		}
+		return
+	}
+	logEvent("display.wake.requested", nil)
+	r.writeSigned(writer, http.StatusOK, nonce, []byte(`{"accepted":true}`))
 }
 
 func (r *runtimeState) shutdownRequest(writer http.ResponseWriter, request *http.Request) {

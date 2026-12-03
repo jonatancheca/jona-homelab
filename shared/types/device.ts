@@ -57,6 +57,7 @@ export interface CompanionStatus {
   latestDisplayVersion?: string
   updateAction?: 'update' | 'activate'
   remoteUpdate: boolean
+  wakeDisplay?: boolean
   state: 'current' | 'available' | 'updating' | 'unknown' | 'local' | 'failed'
   releaseCheckedAt?: string
   releaseError?: string
