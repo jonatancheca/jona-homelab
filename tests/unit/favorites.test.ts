@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -9,7 +9,7 @@ import { parseFavoriteId, parseFavoriteInput } from '../../server/core/favorites
 
 test('favorites accept local services, ports, paths, queries and fragments', () => {
   for (const url of ['http://192.168.1.10:8080/admin', 'https://NAS.local:8006/', 'http://MY-PC/', 'https://homelab.example.com/app?view=all#status', 'http://[::1]:9000/']) {
-    assert.deepEqual(parseFavoriteInput({ name: '  Mi servicio  ', url: ` ${url} ` }), { name: 'Mi servicio', url: new URL(url).href })
+    assert.deepEqual(parseFavoriteInput({ name: '  Mi servicio  ', url: ` ${url} ` }), { name: 'Mi servicio', url: new URL(url).href, order: 0, active: true })
   }
   assert.equal(parseFavoriteInput({ name: 'NAS', url: 'HTTPS://NAS.LOCAL:443' }).url, 'https://nas.local/')
 })
@@ -33,24 +33,24 @@ test('favorites persist, edit and delete independently of devices and reject dup
   try {
     const device = store.create({ name: 'PC', mac: 'AA:BB:CC:DD:EE:FF', address: null, sshUser: null, remoteMethod: 'none' })
     const input = parseFavoriteInput({ name: 'NAS', url: 'https://nas.local' })
-    const favorite = store.createFavorite(input, 1000)
+    const favorite = store.favorites.create(input, 1000)
     assert.equal(parseFavoriteId(favorite.id), favorite.id)
-    assert.throws(() => store.createFavorite(parseFavoriteInput({ ...input, url: 'HTTPS://NAS.LOCAL:443/' })), { statusCode: 409 })
-    const other = store.createFavorite({ name: 'Admin', url: 'http://nas.local:9000/' })
-    assert.throws(() => store.updateFavorite(other.id, input), { statusCode: 409 })
-    const updated = store.updateFavorite(favorite.id, { name: "'; DROP TABLE devices; --", url: 'https://nas.local/files?view=all#home' }, 2000)
+    assert.throws(() => store.favorites.create(parseFavoriteInput({ ...input, url: 'HTTPS://NAS.LOCAL:443/' })), { statusCode: 409 })
+    const other = store.favorites.create({ name: 'Admin', url: 'http://nas.local:9000/' })
+    assert.throws(() => store.favorites.update(other.id, input), { statusCode: 409 })
+    const updated = store.favorites.update(favorite.id, { name: "'; DROP TABLE devices; --", url: 'https://nas.local/files?view=all#home' }, 2000)
     assert.equal(updated.createdAt, favorite.createdAt)
     assert.equal(updated.updatedAt, '1970-01-01T00:00:02.000Z')
     assert.deepEqual(store.get(device.id), device)
     store.close()
     store = new DeviceStore(path)
-    assert.deepEqual({ ...store.getFavorite(favorite.id) }, { ...updated })
-    assert.equal(store.listFavorites().length, 2)
-    store.deleteFavorite(favorite.id)
-    assert.throws(() => store.getFavorite(favorite.id), { statusCode: 404 })
-    assert.throws(() => store.updateFavorite(favorite.id, input), { statusCode: 404 })
-    assert.throws(() => store.deleteFavorite(favorite.id), { statusCode: 404 })
-    assert.equal(store.listFavorites()[0]?.id, other.id)
+    assert.deepEqual({ ...store.favorites.get(favorite.id) }, { ...updated })
+    assert.equal(store.favorites.read().items.length, 2)
+    store.favorites.remove(favorite.id)
+    assert.throws(() => store.favorites.get(favorite.id), { statusCode: 404 })
+    assert.throws(() => store.favorites.update(favorite.id, input), { statusCode: 404 })
+    assert.throws(() => store.favorites.remove(favorite.id), { statusCode: 404 })
+    assert.equal(store.favorites.read().items[0]?.id, other.id)
     assert.deepEqual(store.get(device.id), device)
   }
   finally { store.close(); rmSync(directory, { recursive: true, force: true }) }
@@ -79,12 +79,40 @@ test('version 5 migrates once while preserving device history', () => {
     const saved = store.get('existing')
     assert.equal(saved.lastSentAt, '2026-01-03')
     assert.equal(store.companionSecret(saved.id), 'legacy-secret')
-    assert.deepEqual(store.listFavorites(), [])
-    const favorite = store.createFavorite(parseFavoriteInput({ name: 'NAS', url: 'https://nas.local' }))
+    assert.deepEqual(store.favorites.read().items, [])
+    const favorite = store.favorites.create(parseFavoriteInput({ name: 'NAS', url: 'https://nas.local' }))
     store.close()
     store = new DeviceStore(path)
     assert.deepEqual(store.get(saved.id), saved)
-    assert.equal(store.listFavorites()[0]?.id, favorite.id)
+    assert.equal(store.favorites.read().items[0]?.id, favorite.id)
   }
   finally { store?.close(); rmSync(directory, { recursive: true, force: true }) }
+})
+
+test('imports SQLite once, reads manual edits on every request and protects invalid files', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'homelab-urls-'))
+  const path = join(directory, 'test.sqlite')
+  const file = join(directory, 'urls.json')
+  const store = new DeviceStore(path)
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }) })
+  const legacy = new DatabaseSync(path)
+  legacy.exec("INSERT INTO favorites VALUES ('ca541089-6307-4e8e-9155-15527abc14fc', 'Legacy', 'http://legacy/', '2026', '2026')")
+  legacy.close()
+  const list = store.favorites
+  assert.equal(list.read().items[0]?.name, 'Legacy')
+  const manual = [{ name: 'NAS', url: 'https://nas', order: 2, active: false }, { name: 'TV', url: 'http://tv' }]
+  writeFileSync(file, JSON.stringify(manual))
+  const valid = list.read().items
+  assert.deepEqual(valid.map(item => item.name), ['TV', 'NAS'])
+  assert.equal(valid[1]?.active, false)
+  assert.equal(list.read().items[0]?.id, valid[0]?.id)
+  for (const bad of ['{', JSON.stringify([...manual, manual[0]]), ...[{ order: -1 }, { active: 'false' }, { url: 'javascript:alert(1)' }].map(fields => JSON.stringify([{ ...manual[0], ...fields }]))]) {
+    writeFileSync(file, bad)
+    assert.ok(list.read().warning)
+    assert.deepEqual(list.read().items, valid)
+    assert.throws(() => list.remove(valid[0]!.id), { statusCode: 409 })
+    assert.equal(readFileSync(file, 'utf8'), bad)
+  }
+  writeFileSync(file, '[]')
+  assert.deepEqual(list.read(), { items: [], warning: '' })
 })

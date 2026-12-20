@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { Device, DeviceInput, DeviceStatus, RemoteMethod } from '../../shared/types/device.ts'
-import type { Favorite, FavoriteInput } from '../../shared/types/favorite.ts'
+import { FavoriteFile } from './favorite-file.ts'
 import { companionSecretFromCode } from './validation.ts'
 import { AppError } from './errors.ts'
 
@@ -166,12 +166,14 @@ function migrateDatabase(database: DatabaseSync): void {
 
 export class DeviceStore {
   private database: DatabaseSync
+  readonly favorites: FavoriteFile
 
   constructor(path: string) {
     if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
     this.database = new DatabaseSync(path, { timeout: 5000 })
     try {
       migrateDatabase(this.database)
+      this.favorites = new FavoriteFile(path, () => this.database.prepare('SELECT * FROM favorites').all())
     }
     catch (error) {
       this.database.close()
@@ -298,49 +300,5 @@ export class DeviceStore {
     return row.remoteMethod === 'companion' ? row.companionSecret : null
   }
 
-  listFavorites(): Favorite[] {
-    return this.database.prepare('SELECT * FROM favorites ORDER BY name COLLATE NOCASE, id').all() as unknown as Favorite[]
-  }
-
-  getFavorite(id: string): Favorite {
-    const favorite = this.database.prepare('SELECT * FROM favorites WHERE id = ?').get(id) as unknown as Favorite | undefined
-    if (!favorite) throw new AppError(404, 'Favorito no encontrado.')
-    return favorite
-  }
-
-  createFavorite(input: FavoriteInput, now = Date.now()): Favorite {
-    const id = randomUUID()
-    const timestamp = new Date(now).toISOString()
-    try {
-      this.database.prepare('INSERT INTO favorites (id, name, url, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)')
-        .run(id, input.name, input.url, timestamp, timestamp)
-    }
-    catch (error) { this.handleFavoriteWriteError(error) }
-    return this.getFavorite(id)
-  }
-
-  updateFavorite(id: string, input: FavoriteInput, now = Date.now()): Favorite {
-    this.getFavorite(id)
-    try {
-      this.database.prepare('UPDATE favorites SET name = ?, url = ?, updatedAt = ? WHERE id = ?')
-        .run(input.name, input.url, new Date(now).toISOString(), id)
-    }
-    catch (error) { this.handleFavoriteWriteError(error) }
-    return this.getFavorite(id)
-  }
-
-  deleteFavorite(id: string): void {
-    if (!this.database.prepare('DELETE FROM favorites WHERE id = ?').run(id).changes) {
-      throw new AppError(404, 'Favorito no encontrado.')
-    }
-  }
-
   close(): void { this.database.close() }
-
-  private handleFavoriteWriteError(error: unknown): never {
-    if (error instanceof Error && error.message.includes('UNIQUE constraint failed: favorites.url')) {
-      throw new AppError(409, 'Esta URL ya está guardada en favoritos.')
-    }
-    throw error
-  }
 }

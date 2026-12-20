@@ -235,3 +235,5 @@ input::placeholder { color: #708278; }
 .favorite-announcement { color: #8cdaa5; font-size: 12px; line-height: 1.6; margin: 12px 0 0; }
 @media (max-width: 1200px) { .favorites-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 680px) { .favorites-grid { grid-template-columns: 1fr; } .favorite-link { padding: 16px 8px 16px 14px; gap: 9px; } }
+.favorite-active { display: flex; align-items: center; gap: 8px; margin-top: 16px; font-size: 13px; accent-color: #8bcda1; }
+.favorite-link:not([href]) { opacity: .7; }

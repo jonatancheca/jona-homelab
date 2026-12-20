@@ -4,7 +4,7 @@ import { getRuntime } from '../../utils/runtime'
 import { apiHandler } from '../../utils/http'
 
 export default apiHandler((event) => {
-  getRuntime().store.deleteFavorite(parseFavoriteId(getRouterParam(event, 'id')))
+  getRuntime().store.favorites.remove(parseFavoriteId(getRouterParam(event, 'id')))
   setResponseStatus(event, 204)
   return null
 })
