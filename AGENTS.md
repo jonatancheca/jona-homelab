@@ -26,11 +26,10 @@
 
 ## Actualizar producción en `homelab01`
 
-1. Comprueba `gh auth status --active`. Si la sesión ha caducado, para y pide renovarla. Consulta la versión instalada con `ssh homelab01 'cat /opt/jona-homelab/current/RELEASE_VERSION'`.
-2. Para publicar cambios del panel, valida y sube solo los cambios solicitados a `origin/main`. El push activa `Release app` (`.github/workflows/release.yml`). Si el commit ya está en `main`, reutiliza su ejecución. Si hace falta lanzarla de nuevo, usa `gh workflow run release.yml --ref main`.
-3. Localiza la ejecución con `gh run list --workflow release.yml --commit <SHA-completo>` y espera con `gh run watch <id> --exit-status`. Tras publicar la release, el job `Deploy to homelab01` arranca `homelab-deploy-homelab.service` en el runner del servidor. La unidad ejecuta el actualizador con bloqueo y copia previa de SQLite.
-4. Verifica desde el host con `ssh homelab01 'cat /opt/jona-homelab/current/RELEASE_VERSION && systemctl is-active jona-homelab.service && curl -fsS --max-time 10 http://127.0.0.1:3000/api/health'`. Deben coincidir `main-<primeros 12 caracteres del SHA>`, `active` y `{"status":"ok"}`.
-5. Si falla, revisa `gh run view <id> --log-failed` y comprueba qué versión quedó activa. Para recuperar datos o una release anterior, sigue «Actualizaciones y rollback» en `README.md`.
+1. El push guarda los cambios en Git. Solo despliega cuando lo pida el usuario. No publiques paquetes del panel en GitHub Releases ni uses GitHub Actions para instalarlo.
+2. Desde `main` limpia y sincronizada con `origin/main`, usa `pnpm run deploy --check` para probar por SSH el instalador con datos simulados y consultar versión y salud. Esta comprobación no compila ni instala.
+3. Para desplegar usa `pnpm run deploy` en una terminal interactiva. Este comando incluye la compilación remota. Respeta las instrucciones de compilación y el mínimo de 15 minutos. El usuario introduce la contraseña de sudo solo en su terminal si se solicita.
+4. El script envía el commit exacto a `homelab01`, prepara el paquete sin privilegios e instala con bloqueo y copia de los datos. Verifica desde el host `main-<primeros 12 caracteres del SHA>`, servicio `active` y `{"status":"ok"}`. Ante un fallo, comprueba qué versión quedó activa y consulta «Actualizaciones y rollback» en `README.md`.
 
 ## Prueba manual opcional
 

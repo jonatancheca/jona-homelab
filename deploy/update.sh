@@ -8,11 +8,11 @@ DATA_ROOT='/var/lib/jona-homelab'
 BACKUP_ROOT='/var/backups/jona-homelab'
 SERVICE='jona-homelab'
 HEALTH_URL='http://127.0.0.1:3000/api/health'
-RELEASE_API='https://api.github.com/repos/jonatancheca/jona-homelab/releases/latest'
+PACKAGE_DIR=''
+VERSION=''
 
 ARCHIVE_NAME='jona-homelab.tar.gz'
 CHECKSUM_NAME='jona-homelab.tar.gz.sha256'
-UPDATER_NAME='update.sh'
 
 TEMP_DIRECTORY=''
 OLD_RELEASE=''
@@ -26,7 +26,7 @@ UPDATE_SUCCEEDED=0
 
 usage() {
   cat <<'EOF'
-Uso: update.sh [opciones]
+Uso: update.sh --package-dir RUTA --version main-<sha> [opciones]
 
 Opciones:
   --install-root RUTA  Instalación (por defecto: /opt/jona-homelab)
@@ -34,7 +34,8 @@ Opciones:
   --backup-root RUTA   Backups (por defecto: /var/backups/jona-homelab)
   --service NOMBRE     Unidad systemd (por defecto: jona-homelab)
   --health-url URL     Health check (por defecto: http://127.0.0.1:3000/api/health)
-  --release-api URL    API de latest release o JSON local para pruebas
+  --package-dir RUTA   Directorio local del paquete y su SHA256
+  --version VERSION    Identificador exacto del commit que se va a instalar
   --help               Mostrar ayuda
 EOF
 }
@@ -78,9 +79,14 @@ parse_arguments() {
         HEALTH_URL=$2
         shift 2
         ;;
-      --release-api)
+      --package-dir)
         require_value "$1" "${2-}"
-        RELEASE_API=$2
+        PACKAGE_DIR=$2
+        shift 2
+        ;;
+      --version)
+        require_value "$1" "${2-}"
+        VERSION=$2
         shift 2
         ;;
       --help|-h)
@@ -94,7 +100,7 @@ parse_arguments() {
 
 require_commands() {
   local command
-  for command in awk basename cat chmod curl date dirname find grep install ln mkdir mktemp mv node readlink rm sha256sum sleep systemctl tar; do
+  for command in awk basename cat chmod curl date dirname find flock grep install ln mkdir mktemp mv readlink rm sha256sum sleep systemctl tar; do
     command -v "$command" >/dev/null 2>&1 || fail "Falta comando requerido: $command"
   done
 }
@@ -113,51 +119,6 @@ assert_direct_child() {
   [[ "$(dirname -- "$child")" == "$parent" ]] || fail "Ruta fuera de directorio permitido: $child"
 }
 
-receive_file() {
-  local source=$1
-  local destination=$2
-  local timeout=$3
-  if [[ -f "$source" ]]; then
-    install -m 0600 -- "$source" "$destination"
-    return
-  fi
-  curl --fail --location --silent --show-error --retry 3 \
-    --connect-timeout 15 --max-time "$timeout" \
-    -H 'Accept: application/vnd.github+json' \
-    -H 'User-Agent: jona-homelab-updater' \
-    --output "$destination" "$source"
-}
-
-parse_release() {
-  local release_file=$1
-  local metadata_file=$2
-  node - "$release_file" "$ARCHIVE_NAME" "$CHECKSUM_NAME" "$UPDATER_NAME" > "$metadata_file" <<'NODE'
-const fs = require('node:fs')
-
-const [releasePath, archiveName, checksumName, updaterName] = process.argv.slice(2)
-const release = JSON.parse(fs.readFileSync(releasePath, 'utf8'))
-if (typeof release.tag_name !== 'string' || !/^main-[0-9a-f]{12}$/.test(release.tag_name)) {
-  throw new Error('La latest release no tiene una versión main-<sha> válida.')
-}
-if (!Array.isArray(release.assets)) throw new Error('La latest release no contiene assets.')
-
-function assetUrl(name) {
-  const matches = release.assets.filter(asset => asset && asset.name === name)
-  if (matches.length !== 1 || typeof matches[0].browser_download_url !== 'string' || !matches[0].browser_download_url) {
-    throw new Error(`La latest release no contiene exactamente un asset ${name}.`)
-  }
-  return matches[0].browser_download_url
-}
-
-process.stdout.write([
-  release.tag_name,
-  assetUrl(archiveName),
-  assetUrl(checksumName),
-  assetUrl(updaterName),
-].join('\n') + '\n')
-NODE
-}
-
 validate_archive() {
   local archive=$1
   local checksum=$2
@@ -168,7 +129,7 @@ validate_archive() {
   local expected_hash actual_hash entry clean type
 
   expected_hash=$(awk 'NR == 1 { print toupper($1) }' "$checksum")
-  [[ "$expected_hash" =~ ^[A-F0-9]{64}$ ]] || fail 'Checksum publicado no válido.'
+  [[ "$expected_hash" =~ ^[A-F0-9]{64}$ ]] || fail 'Checksum local no válido.'
   actual_hash=$(sha256sum "$archive" | awk '{ print toupper($1) }')
   [[ "$actual_hash" == "$expected_hash" ]] || fail "Checksum de $ARCHIVE_NAME no coincide."
 
@@ -192,7 +153,6 @@ validate_archive() {
   for required in \
     RELEASE_VERSION \
     server/index.mjs \
-    update.sh \
     README.md \
     deploy/homelab.env.example \
     deploy/jona-homelab.service; do
@@ -202,9 +162,8 @@ validate_archive() {
   mkdir -m 0755 "$TEMP_DIRECTORY/extracted"
   tar -xzf "$archive" --directory "$TEMP_DIRECTORY/extracted" --no-same-owner --no-same-permissions
   [[ -z "$(find "$TEMP_DIRECTORY/extracted" -type l -print -quit)" ]] || fail 'Artefacto extraído contiene enlaces.'
-  [[ "$(cat "$TEMP_DIRECTORY/extracted/RELEASE_VERSION")" == "$version" ]] || fail 'RELEASE_VERSION no coincide con latest release.'
+  [[ "$(cat "$TEMP_DIRECTORY/extracted/RELEASE_VERSION")" == "$version" ]] || fail 'RELEASE_VERSION no coincide con el commit solicitado.'
   chmod -R a+rX "$TEMP_DIRECTORY/extracted"
-  chmod 0755 "$TEMP_DIRECTORY/extracted/update.sh"
 }
 
 wait_for_health() {
@@ -305,6 +264,9 @@ main() {
   parse_arguments "$@"
   [[ $EUID -eq 0 ]] || fail 'Ejecuta actualizador como root.'
   require_commands
+  local version=$VERSION
+  [[ "$version" =~ ^main-[0-9a-f]{12}$ ]] || fail 'Versión de despliegue no válida.'
+  PACKAGE_DIR=$(canonical_existing_directory "$PACKAGE_DIR")
 
   [[ "$SERVICE" =~ ^[A-Za-z0-9_.@-]+$ ]] || fail 'Nombre de servicio no válido.'
   if [[ "$HEALTH_URL" =~ ^http://(127\.0\.0\.1|localhost):([0-9]{1,5})(/[^[:space:]]*)?$ ]]; then
@@ -325,6 +287,9 @@ main() {
   [[ "$BACKUP_ROOT" != "$DATA_ROOT" && "$BACKUP_ROOT" != "$DATA_ROOT"/* ]] \
     || fail 'backup-root no puede estar dentro de data-root.'
 
+  exec 9>"$INSTALL_ROOT/.deploy.lock"
+  flock --wait 900 9 || fail 'Hay otro despliegue en curso.'
+
   local releases_root="$INSTALL_ROOT/releases"
   releases_root=$(canonical_existing_directory "$releases_root")
   [[ -L "$INSTALL_ROOT/current" ]] || fail 'current debe ser un enlace simbólico.'
@@ -340,24 +305,10 @@ main() {
 
   TEMP_DIRECTORY=$(mktemp -d "$INSTALL_ROOT/.update-XXXXXXXX")
   assert_direct_child "$TEMP_DIRECTORY" "$INSTALL_ROOT"
-  local release_file="$TEMP_DIRECTORY/release.json"
-  local metadata_file="$TEMP_DIRECTORY/release.metadata"
-  receive_file "$RELEASE_API" "$release_file" 30
-  parse_release "$release_file" "$metadata_file"
-
-  local version archive_url checksum_url updater_url
-  mapfile -t release_metadata < "$metadata_file"
-  ((${#release_metadata[@]} == 4)) || fail 'Metadatos de release incompletos.'
-  version=${release_metadata[0]}
-  archive_url=${release_metadata[1]}
-  checksum_url=${release_metadata[2]}
-  updater_url=${release_metadata[3]}
-  [[ -n "$updater_url" ]] || fail "Asset $UPDATER_NAME no válido."
-
   local current_version=''
   [[ -f "$OLD_RELEASE/RELEASE_VERSION" ]] && current_version=$(cat "$OLD_RELEASE/RELEASE_VERSION")
   if [[ "$current_version" == "$version" ]]; then
-    printf 'Ya está instalada última versión: %s\n' "$version"
+    printf 'Ya está instalada la versión solicitada: %s\n' "$version"
     UPDATE_SUCCEEDED=1
     return 0
   fi
@@ -368,9 +319,8 @@ main() {
 
   local archive="$TEMP_DIRECTORY/$ARCHIVE_NAME"
   local checksum="$TEMP_DIRECTORY/$CHECKSUM_NAME"
-  printf 'Descargando %s...\n' "$version"
-  receive_file "$archive_url" "$archive" 300
-  receive_file "$checksum_url" "$checksum" 30
+  install -m 0600 -- "$PACKAGE_DIR/$ARCHIVE_NAME" "$archive"
+  install -m 0600 -- "$PACKAGE_DIR/$CHECKSUM_NAME" "$checksum"
   validate_archive "$archive" "$checksum" "$version" \
     "$TEMP_DIRECTORY/archive.entries" "$TEMP_DIRECTORY/archive.normalized" "$TEMP_DIRECTORY/archive.details"
 
@@ -398,6 +348,7 @@ main() {
   systemctl start "$SERVICE"
   wait_for_health || fail "Nueva versión no respondió correctamente en $HEALTH_URL"
 
+  [[ "$(cat "$INSTALL_ROOT/current/RELEASE_VERSION")" == "$version" ]] || fail 'Versión activa inesperada.'
   UPDATE_SUCCEEDED=1
   SERVICE_STOPPED=0
   printf 'Actualización completada: %s\n' "$version"

@@ -8,7 +8,6 @@
 <p align="center">Enciende tus equipos y controla su energía desde un panel web privado.</p>
 
 <p align="center">
-  <a href="https://github.com/jonatancheca/jona-homelab/releases/latest">Descargar</a> ·
   <a href="#capturas">Capturas</a> ·
   <a href="#instalación">Instalación</a> ·
   <a href="companion/README.md">Guía de Companion</a> ·
@@ -73,11 +72,11 @@ El dato **Última vez visto encendido** se conserva en SQLite y se actualiza al 
 
 ## Instalación
 
-1. **Instala el panel en Ubuntu** con el paquete de la [última release](https://github.com/jonatancheca/jona-homelab/releases/latest).
+1. **Instala el panel en Ubuntu** desde un commit de `main`.
 2. **Configura el dominio, Tunnel y Access** para acceder al panel de forma privada.
 3. **Añade tus equipos** con nombre y MAC. Para controlar Windows, instala Companion y pega su código de emparejado; también puedes elegir SSH o solo Wake-on-LAN.
 
-Una instalación desde los paquetes publicados no necesita pnpm ni herramientas de compilación. El panel usa Node y SQLite; Companion es un ejecutable Go autocontenido, sin .NET. No se necesitan Docker, un servidor de base de datos independiente, Nginx ni PM2.
+Para compilar en Ubuntu necesitas Git y Corepack con pnpm. El panel usa Node y SQLite; Companion es un ejecutable Go autocontenido, sin .NET. No se necesitan Docker, un servidor de base de datos independiente, Nginx ni PM2.
 
 ### Requisitos
 
@@ -88,37 +87,20 @@ Una instalación desde los paquetes publicados no necesita pnpm ni herramientas 
 <details>
 <summary><strong>Instalar el panel en Ubuntu, paso a paso</strong></summary>
 
-### 1. Preparar Node y elegir el paquete
+### 1. Preparar Node y compilar el panel
 
 Instala Node 24 LTS desde la [distribución oficial de Node](https://nodejs.org/en/download). Comprueba `node --version` y `command -v node`. La unidad incluida usa `/usr/bin/node`; si la ruta difiere, sustituye **solo `ExecStart`** por la ruta absoluta del binario de Node del sistema. Evita instalaciones bajo el directorio personal: el servicio no tiene acceso a `/home`.
 
-Cada commit que llega a `main` genera además una release oficial `main-<sha>` desde GitHub Actions. La release contiene:
-
-- `jona-homelab.tar.gz`: runtime de `.output`, `RELEASE_VERSION`, actualizador, README y archivos de despliegue.
-- `jona-homelab.tar.gz.sha256`: checksum obligatorio del paquete.
-- `update.sh`: copia independiente para incorporar el actualizador a instalaciones antiguas.
-- `jona-homelab-companion-cachyos-x86_64.pkg.tar.zst` y `.sha256`: paquete pacman para CachyOS con KDE Plasma y su checksum.
-- `jona-homelab-companion-win-x64.zip`: servicio y bandeja Windows 11 x64 auto-contenidos.
-- `jona-homelab-companion-win-x64.zip.sha256`: checksum del paquete Windows.
-
-El paquete para Ubuntu se compila en Linux y no incluye Node. No hacen falta fuentes, pnpm ni herramientas de compilación en producción.
-
-### 2. Usuario, archivos y configuración
-
-Descarga y verifica la última release directamente en Ubuntu:
+Para la **primera instalación**, desde una copia limpia del repositorio en Ubuntu, selecciona el commit de `main` y compila sin sudo. Si el panel ya está instalado, sigue [Actualizaciones y rollback](#actualizaciones-y-rollback).
 
 ```sh
-release_url=https://github.com/jonatancheca/jona-homelab/releases/latest/download
-curl --fail --location --remote-name "$release_url/jona-homelab.tar.gz"
-curl --fail --location --remote-name "$release_url/jona-homelab.tar.gz.sha256"
-sha256sum --check jona-homelab.tar.gz.sha256
-version="$(tar -xOf jona-homelab.tar.gz ./RELEASE_VERSION | tr -d '\r\n')"
-printf '%s\n' "$version" | grep -Eq '^main-[0-9a-f]{12}$'
+set -e
+version="main-$(git rev-parse HEAD | cut -c1-12)"
+bash deploy/package.sh "$version"
+(cd artifacts && sha256sum --check jona-homelab.tar.gz.sha256)
 ```
 
-Después prepara instalación inicial. Si usuario o directorios ya existen, no los vuelvas a crear ni reemplaces configuración existente.
-
-Si la aplicación ya está instalada, **no repitas esta instalación inicial ni borres lo existente**. Ve directamente a [Actualizaciones y rollback](#actualizaciones-y-rollback): el actualizador conserva base de datos, configuración, backups y releases anteriores.
+### 2. Usuario, archivos y configuración
 
 ```sh
 sudo apt-get update
@@ -126,9 +108,8 @@ sudo apt-get install --yes openssh-client iputils-ping
 id -u jona-homelab >/dev/null 2>&1 || sudo useradd --system --user-group --home-dir /var/lib/jona-homelab --no-create-home --shell /usr/sbin/nologin jona-homelab
 sudo install -d -m 0755 /opt/jona-homelab/releases
 sudo install -d -m 0755 "/opt/jona-homelab/releases/$version"
-sudo tar -xzf jona-homelab.tar.gz -C "/opt/jona-homelab/releases/$version" --no-same-owner --no-same-permissions
+sudo tar -xzf artifacts/jona-homelab.tar.gz -C "/opt/jona-homelab/releases/$version" --no-same-owner --no-same-permissions
 sudo chmod -R a+rX "/opt/jona-homelab/releases/$version"
-sudo chmod 0755 "/opt/jona-homelab/releases/$version/update.sh"
 sudo ln -s "/opt/jona-homelab/releases/$version" /opt/jona-homelab/current
 sudo install -m 0600 /opt/jona-homelab/current/deploy/homelab.env.example /etc/jona-homelab.env
 sudo install -m 0644 /opt/jona-homelab/current/deploy/jona-homelab.service /etc/systemd/system/jona-homelab.service
@@ -167,7 +148,7 @@ El servicio funciona sin root, sin capacidades especiales y con el sistema de ar
 
 **CachyOS con KDE Plasma (x86_64)** dispone de un paquete nativo con servicio systemd y bandeja Qt. Sigue la [guía de instalación y emparejado](companion/cachyos/README.md). Las instrucciones de ZIP y PowerShell de esta sección corresponden a Windows.
 
-Descarga `jona-homelab-companion-win-x64.zip` y su `.sha256` desde la misma release. Verifica el checksum, extrae el ZIP y ejecuta `install.ps1` como administrador. El instalador crea el servicio automático, la tarea de bandeja, el firewall del perfil privado (TCP 47654) y el estado protegido en `C:\ProgramData\JonaHomelabCompanion`.
+Genera el ZIP de Windows y su `.sha256` con `./companion/package.ps1` desde PowerShell con Go instalado. El despliegue del panel ya no publica paquetes de Companion. Verifica el checksum, extrae el ZIP y ejecuta `install.ps1` como administrador. El instalador crea el servicio automático, la tarea de bandeja, el firewall del perfil privado (TCP 47654) y el estado protegido en `C:\ProgramData\JonaHomelabCompanion`.
 
 El instalador comprueba la API antes de confirmar éxito. Para investigar problemas, pulsa **Generate diagnostics** en la bandeja o ejecuta `diagnostics.ps1` desde el paquete: genera un ZIP en la subcarpeta `diagnostics` junto a la app con trazas rotativas, estado, firewall y eventos, sin incluir el código de emparejado ni `config.json`. Consulta [la guía del Companion](companion/README.md) para instalar, probar y compartir el diagnóstico.
 
@@ -175,7 +156,7 @@ Abre la bandeja, copia el código `jhcp1_...` y edita el equipo en el panel: sel
 
 Además del apagado, Companion permite suspender e hibernar cuando Windows admite esos estados; SSH conserva solo el apagado.
 
-El servicio Go comprueba releases al arrancar y cada 24 horas. Descarga el ZIP por HTTPS, valida versión, checksum, rutas y archivos requeridos, y hace rollback automático si la versión nueva no supera `/health`. La bandeja muestra el código de emparejado y la última llamada autenticada del servidor; usa `Start-ScheduledTask -TaskName JonaHomelabCompanionTray` para relanzarla sin dejar una consola abierta. Desinstala con `uninstall.ps1`; la configuración queda preservada salvo usar `-PurgeData`. El paquete no tiene firma Authenticode y SmartScreen puede mostrar un aviso.
+Los clientes publicados anteriormente siguen comprobando versiones de Companion al arrancar y cada 24 horas. Los paquetes locales se actualizan de forma manual. El actualizador de los clientes publicados descarga el ZIP por HTTPS, valida versión, checksum, rutas y archivos requeridos, y hace rollback automático si la versión nueva no supera `/health`. La bandeja muestra el código de emparejado y la última llamada autenticada del servidor; usa `Start-ScheduledTask -TaskName JonaHomelabCompanionTray` para relanzarla sin dejar una consola abierta. Desinstala con `uninstall.ps1`; la configuración queda preservada salvo usar `-PurgeData`. El paquete no tiene firma Authenticode y SmartScreen puede mostrar un aviso.
 
 ### Alternativa SSH
 
@@ -219,27 +200,18 @@ Si un PC no tiene Companion ni SSH, selecciona `Wake-on-LAN only` al registrarlo
 <details>
 <summary><strong>Actualizar el panel y recuperar una versión anterior</strong></summary>
 
-Ejecuta actualizador incluido en release activa:
+El panel se instala directamente por SSH. Un push a `main` ya no publica ni instala nada. Desde una copia limpia de `main` en tu equipo, con SSH configurado para `homelab01`, usa una terminal interactiva. El servidor necesita Node 24, Corepack, `fakeroot` para las pruebas, `flock` y acceso a sudo para activar la versión.
 
 ```sh
-sudo /opt/jona-homelab/current/update.sh
+pnpm run deploy --check
+pnpm run deploy
 ```
 
-El script consulta latest release y termina sin detener servicio cuando `RELEASE_VERSION` ya coincide. Si hay versión nueva, descarga paquete en staging, valida checksum, rutas, enlaces y contenido, y solo entonces detiene servicio. Con servicio parado crea un backup completo de `/var/lib/jona-homelab`, instala release bajo `/opt/jona-homelab/releases/`, cambia enlace `current` atómicamente y arranca la nueva versión. Durante ese arranque, la aplicación aplica en orden las migraciones SQLite pendientes dentro de transacciones. Después espera hasta 60 segundos a que `/api/health` responda `{"status":"ok"}`; esa respuesta confirma que inicialización y migraciones terminaron correctamente.
+El primer comando prueba el instalador con datos simulados y consulta la versión y la salud del servicio. El segundo envía con `git archive` el commit exacto de `origin/main`, instala las dependencias con el lockfile, ejecuta las validaciones y compila en un directorio temporal de Ubuntu como usuario normal. Si la rama remota avanza durante la compilación, el proceso se detiene antes de instalar. Introduce la contraseña de sudo solo en la terminal SSH si se solicita.
 
-Actualizar no requiere eliminar ni recrear la instalación. El script no borra la base de datos ni `/etc/jona-homelab.env`, y conserva tanto el backup previo como las releases anteriores.
+El instalador `deploy/update.sh` recibe el paquete local, su SHA256 y la versión esperada. Con el bloqueo adquirido verifica el contenido antes de detener el servicio, hace una copia completa de `/var/lib/jona-homelab`, instala en `/opt/jona-homelab/releases/main-<sha>` y cambia el enlace `current` de forma atómica. Conserva la configuración, las versiones anteriores y las copias de seguridad. Tras arrancar comprueba la versión activa y `/api/health`. La carpeta local `releases` mantiene el historial para rollback y no requiere GitHub Releases.
 
-Consulta parámetros para instalaciones no estándar con `sudo /opt/jona-homelab/current/update.sh --help`. `--install-root`, `--data-root`, `--backup-root`, `--service`, `--health-url` y `--release-api` permiten cambiar valores predeterminados. `health-url` solo admite loopback. `/etc/jona-homelab.env`, unidad systemd, releases anteriores y backups nunca se sobrescriben ni eliminan automáticamente.
-
-Una instalación anterior sin actualizador puede incorporarlo una vez así:
-
-```sh
-curl --fail --location --remote-name https://github.com/jonatancheca/jona-homelab/releases/latest/download/update.sh
-chmod 0755 update.sh
-sudo ./update.sh
-```
-
-Si nueva versión no arranca o no supera health check, actualizador detiene intento, conserva datos fallidos bajo `/var/backups/jona-homelab/failed-data-*`, restaura backup de SQLite y enlace anterior, y comprueba de nuevo servicio antiguo. El comando devuelve error aunque rollback termine correctamente, para que fallo original sea visible.
+Si la nueva versión no arranca o no supera la comprobación, el instalador detiene intento, conserva datos fallidos bajo `/var/backups/jona-homelab/failed-data-*`, restaura backup de SQLite y enlace anterior, y comprueba de nuevo servicio antiguo. El comando devuelve error aunque rollback termine correctamente, para que fallo original sea visible.
 
 Para rollback manual, detén servicio, aparta primero directorio de datos actual completo, restaura backup compatible, apunta `current` a release anterior y arranca. No ejecutes versión antigua sobre esquema nuevo. Esta versión rechaza esquemas desconocidos y no los degrada.
 
@@ -268,7 +240,7 @@ Para restaurar, detén la aplicación. **Aparta primero el directorio de datos a
 
 ## Desarrollo
 
-Esta sección reúne el entorno local, las pruebas, la compilación y la API. Para usar la aplicación con las releases publicadas, sigue [Instalación](#instalación).
+Esta sección reúne el entorno local, las pruebas, la compilación y la API. Para instalar la aplicación en Ubuntu, sigue [Instalación](#instalación).
 
 ### Entorno local
 
@@ -320,21 +292,7 @@ pnpm test:production
 
 El test de producción arranca el resultado compilado y comprueba el acceso local detrás del Tunnel y el rechazo del bypass.
 
-<details>
-<summary><strong>Crear un artefacto Ubuntu local</strong></summary>
-
-En el equipo de compilación, instala con el lockfile y ejecuta las validaciones. Para una entrega Ubuntu reproducible, compila en Linux con la misma arquitectura que el destino (Ubuntu/WSL o CI Linux); no copies `node_modules` de Windows.
-
-```sh
-pnpm install --frozen-lockfile
-pnpm build
-mkdir -p artifacts
-tar -czf artifacts/jona-homelab.tar.gz -C .output .
-```
-
-Este archivo contiene solo `.output`. Para una instalación con actualizador y archivos de despliegue, usa el paquete oficial de GitHub Releases.
-
-</details>
+Para crear el paquete completo en Ubuntu, sigue [Instalación](#instalación).
 
 ### Desarrollar Companion
 

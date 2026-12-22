@@ -94,20 +94,12 @@ create_fixture() {
 
   printf '%s\n' "$new_version" > "$package_root/RELEASE_VERSION"
   printf 'new server\n' > "$package_root/server/index.mjs"
-  install -m 0755 "$UPDATER" "$package_root/update.sh"
   install -m 0644 "$REPOSITORY_ROOT/README.md" "$package_root/README.md"
   install -m 0644 "$REPOSITORY_ROOT/deploy/homelab.env.example" "$package_root/deploy/homelab.env.example"
   install -m 0644 "$REPOSITORY_ROOT/deploy/jona-homelab.service" "$package_root/deploy/jona-homelab.service"
 
   tar -czf "$fixture/jona-homelab.tar.gz" --directory "$package_root" .
   (cd "$fixture" && sha256sum jona-homelab.tar.gz > jona-homelab.tar.gz.sha256)
-  cat > "$fixture/release.json" <<EOF
-{"tag_name":"$new_version","assets":[
-  {"name":"jona-homelab.tar.gz","browser_download_url":"$fixture/jona-homelab.tar.gz"},
-  {"name":"jona-homelab.tar.gz.sha256","browser_download_url":"$fixture/jona-homelab.tar.gz.sha256"},
-  {"name":"update.sh","browser_download_url":"$UPDATER"}
-]}
-EOF
   printf 'active\n' > "$fixture/service-state"
   : > "$fixture/systemctl.log"
   printf '%s\n' "$fixture"
@@ -131,7 +123,7 @@ run_updater() {
       --backup-root "$fixture/backups" \
       --service jona-homelab-test \
       --health-url http://127.0.0.1:3999/api/health \
-      --release-api "$fixture/release.json"
+      --package-dir "$fixture" --version "$new_version"
 }
 
 old_version='main-000000000000'
@@ -140,6 +132,13 @@ same_fixture=$(create_fixture same-version "$old_version" "$old_version")
 run_updater "$same_fixture" "$old_version" success >/dev/null
 grep -Eq '^stop( |$)' "$same_fixture/systemctl.log" \
   && fail_test 'Misma versión detuvo servicio.'
+
+wrong_fixture=$(create_fixture wrong-version "$old_version" main-555555555555)
+if run_updater "$wrong_fixture" main-666666666666 success >/dev/null 2>&1; then
+  fail_test 'Se aceptó un paquete de otro commit.'
+fi
+grep -Eq '^stop( |$)' "$wrong_fixture/systemctl.log" \
+  && fail_test 'Una versión incorrecta detuvo el servicio.'
 
 bad_version='main-111111111111'
 bad_fixture=$(create_fixture bad-checksum "$old_version" "$bad_version")
@@ -181,4 +180,4 @@ assert_file_value "$rollback_fixture/data/database.sqlite" original
 failed_database=$(find "$rollback_fixture/backups" -path '*/failed-data-*/database.sqlite' -print -quit)
 assert_file_value "$failed_database" $'original\nmigrated'
 
-printf 'Updater: 5 escenarios correctos.\n'
+printf 'Updater: 6 escenarios correctos.\n'
