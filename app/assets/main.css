@@ -237,3 +237,77 @@ input::placeholder { color: #708278; }
 @media (max-width: 680px) { .favorites-grid { grid-template-columns: 1fr; } .favorite-link { padding: 16px 8px 16px 14px; gap: 9px; } }
 .favorite-active { display: flex; align-items: center; gap: 8px; margin-top: 16px; font-size: 13px; accent-color: #8bcda1; }
 .favorite-link:not([href]) { opacity: .7; }
+
+@media (max-width: 680px), (max-height: 500px) and (orientation: landscape) {
+  .devices-heading { position: relative; flex-direction: column; align-items: stretch; gap: 10px; }
+  .devices-heading .section-title { min-height: 44px; padding-right: 52px; }
+  .devices-heading .section-actions { flex-direction: row; gap: 8px; }
+  .devices-heading .button { flex: 1; padding-inline: 5px; }
+  .devices-heading .search {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    overflow: hidden;
+    transition: width .2s ease;
+  }
+  .search svg { position: absolute; left: 12px; width: 18px; height: 18px; pointer-events: none; }
+  .search input { height: 100%; padding: 0 10px 0 42px; font-size: 16px; }
+  .devices-heading .search:is(:focus-within, :has(input:not(:placeholder-shown))) { width: 100%; }
+  .search:focus-within { outline: 2px solid var(--dark-primary); }
+
+  .device-form, .power-dialog {
+    width: min(760px, 100% - 16px);
+    max-height: calc(100dvh - 16px);
+    padding: 12px;
+    overflow-wrap: anywhere;
+  }
+  :is(.device-form, .power-dialog) form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  :is(.device-form, .power-dialog) .modal-heading { grid-area: 1 / 1 / 2 / -1; justify-content: flex-end; margin: 0; align-self: start; }
+  :is(.device-form, .power-dialog) .device-symbol, .device-form .modal-intro { display: none; }
+  :is(.device-form, .power-dialog) h2 { grid-area: 1 / 1 / 2 / -1; align-self: center; margin: 0 44px 0 0; font-size: 18px; }
+  :is(.device-form, .power-dialog) p { margin: 0; line-height: 1.35; }
+  :is(.device-form, .power-dialog) .modal-actions { margin: 0; padding-top: 8px; gap: 6px; }
+  :is(.device-form, .power-dialog) .button { padding: 6px 8px; font-size: 12px; }
+  .power-dialog .force-warning { padding: 6px; }
+  .device-fields { gap: 8px; }
+  .device-fields .field { gap: 3px; margin: 0; min-width: 0; }
+  .device-fields .field input { padding: 7px; font-size: 16px; }
+  .device-fields .field span { line-height: 1.25; }
+  .device-fields .remote-method, .power-dialog .shutdown-options { margin: 0; min-width: 0; gap: 4px; }
+  .power-dialog .shutdown-options legend { margin-bottom: 4px; }
+  :is(.device-fields .remote-method, .power-dialog .shutdown-options) label {
+    align-items: center;
+    gap: 7px;
+    min-height: 40px;
+    padding: 5px 8px;
+  }
+  :is(.remote-method, .shutdown-options) label:has(:checked) { border-color: var(--dark-primary); }
+  :is(.remote-method, .shutdown-options) input { margin: 0; }
+  :is(.remote-method, .shutdown-options) span { gap: 2px; }
+  :is(.remote-method, .shutdown-options) small { line-height: 1.25; font-size: 11px; }
+  :is(.remote-method, .shutdown-options) label:not(:has(:checked)) small,
+  .power-dialog:has(.force-warning) .shutdown-options:not(.power-choices) small { display: none; }
+}
+
+@media (max-width: 360px), (max-height: 360px) {
+  :is(.device-form, .power-dialog) form, .device-fields { gap: 4px; }
+  :is(.device-form, .power-dialog) .modal-actions { padding-top: 4px; gap: 4px; }
+  .power-dialog .button { font-size: 11px; padding-inline: 4px; }
+  .power-dialog h2 { font-size: 16px; }
+  .device-fields .field:not(:focus-within, :has([name="companionCode"])) span { display: none; }
+}
+
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 540px) {
+  .device-form, .power-dialog { padding: 8px 12px; }
+  .power-dialog form:has(.power-choices) { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 14px; }
+  .power-choices { grid-area: 2 / 1 / 4 / 2; align-self: start; }
+  .power-dialog .force-warning { grid-column: 1 / -1; padding: 3px 6px; align-items: center; }
+  .power-dialog :is(.form-error, .modal-actions) { grid-column: 1 / -1; }
+  .power-dialog .modal-intro { font-size: 11px; }
+  .device-fields { grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.2fr); }
+  .device-fields .remote-method { grid-area: 1 / 3 / 3 / 4; }
+  .device-fields .field input { padding-inline: 4px; }
+}

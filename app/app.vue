@@ -237,7 +237,7 @@ onUnmounted(() => {
     <div class="workspace">
       <main id="main">
         <section aria-labelledby="devices-heading">
-          <div class="section-heading">
+          <div class="section-heading devices-heading">
             <div class="section-title"><h1 id="devices-heading">My devices</h1><span class="count">{{ devices.length }}</span></div>
             <div class="section-actions">
               <button class="button secondary refresh-button" :disabled="refreshingStatus || !devices.length" @click="refreshStatuses()"><span v-if="refreshingStatus" class="spinner small"></span><AppIcon v-else name="refresh" /> Refresh status</button>
@@ -307,11 +307,11 @@ onUnmounted(() => {
       <h2 id="delete-title">Delete device?</h2><p class="modal-intro">This will remove <strong>{{ deleting?.name }}</strong> from the registry. It will not shut down or modify the computer. Other devices with the same MAC keep their settings.</p><p v-if="deleteError" class="form-error" role="alert">{{ deleteError }}</p>
       <div class="modal-actions"><button class="button secondary" :disabled="removing" @click="closeDelete()">Cancel</button><button class="button danger" :disabled="removing" @click="removeDevice()">{{ removing ? 'Deleting…' : 'Delete device' }}</button></div>
     </dialog>
-    <dialog ref="shutdownDialog" class="modal" aria-labelledby="shutdown-title" @cancel.prevent="closeShutdown()">
+    <dialog ref="shutdownDialog" class="modal power-dialog" aria-labelledby="shutdown-title" @cancel.prevent="closeShutdown()">
       <form @submit.prevent="requestShutdown()">
         <div class="modal-heading"><span class="device-symbol shutdown-symbol"><AppIcon name="power" /></span><button type="button" class="icon-button" aria-label="Close power options" :disabled="shuttingDown || wakingDisplay" @click="closeShutdown()"><AppIcon name="close" /></button></div>
         <h2 id="shutdown-title">{{ powerAction === 'sleep' ? 'Sleep' : powerAction === 'hibernate' ? 'Hibernate' : 'Shut down' }} {{ shutdownTarget?.name }}?</h2>
-        <fieldset v-if="shutdownTarget?.remoteMethod === 'companion'" class="shutdown-options" :disabled="shuttingDown || wakingDisplay">
+        <fieldset v-if="shutdownTarget?.remoteMethod === 'companion'" class="shutdown-options power-choices" :disabled="shuttingDown || wakingDisplay">
           <legend>Power action</legend>
           <label><input v-model="powerAction" type="radio" value="shutdown" /><span><strong>Shut down</strong><small>Shut down the operating system and turn off the PC.</small></span></label>
           <label><input v-model="powerAction" type="radio" value="sleep" /><span><strong>Sleep</strong><small>Keep your session in memory. Requires sleep support on this PC.</small></span></label>

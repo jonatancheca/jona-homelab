@@ -5,6 +5,7 @@
 - Pregunta solo dudas que cambien materialmente el alcance.
 - "Haz la issue N" autoriza inspección, implementación, validación, commit, push y cierre; no pidas confirmación adicional.
 - Trabaja siempre en la rama actual. Crea o cambia de rama solo cuando se pida expresamente.
+- Tras validar cualquier cambio realizado, haz siempre commit y push a la rama actual. Incluye solo los cambios de la tarea.
 - Al modificar Companion, incrementa una vez por sesión el contador de cada plataforma afectada en `companion/VERSION` (`1.99` pasa a `1.100`), aunque no hagas commit. Un cambio compartido incrementa ambos. Un cambio exclusivo del panel conserva ambos. Este archivo es la fuente única de versiones visibles. Usa `main-<commit>` para identificar el paquete durante la instalación y el rollback.
 
 
