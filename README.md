@@ -148,7 +148,7 @@ El servicio funciona sin root, sin capacidades especiales y con el sistema de ar
 
 **CachyOS con KDE Plasma (x86_64)** dispone de un paquete nativo con servicio systemd y bandeja Qt. Sigue la [guía de instalación y emparejado](companion/cachyos/README.md). Las instrucciones de ZIP y PowerShell de esta sección corresponden a Windows.
 
-Genera el ZIP de Windows y su `.sha256` con `./companion/package.ps1` desde PowerShell con Go instalado. El despliegue del panel ya no publica paquetes de Companion. Verifica el checksum, extrae el ZIP y ejecuta `install.ps1` como administrador. El instalador crea el servicio automático, la tarea de bandeja, el firewall del perfil privado (TCP 47654) y el estado protegido en `C:\ProgramData\JonaHomelabCompanion`.
+Descarga `jona-homelab-companion-win-x64.zip` y su `.sha256` desde la [última publicación de Companion](https://github.com/jonatancheca/jona-homelab/releases/latest). Verifica el checksum, extrae el ZIP y ejecuta `install.ps1` como administrador. El instalador crea el servicio automático, la tarea de bandeja, el firewall del perfil privado (TCP 47654) y el estado protegido en `C:\ProgramData\JonaHomelabCompanion`.
 
 El instalador comprueba la API antes de confirmar éxito. Para investigar problemas, pulsa **Generate diagnostics** en la bandeja o ejecuta `diagnostics.ps1` desde el paquete: genera un ZIP en la subcarpeta `diagnostics` junto a la app con trazas rotativas, estado, firewall y eventos, sin incluir el código de emparejado ni `config.json`. Consulta [la guía del Companion](companion/README.md) para instalar, probar y compartir el diagnóstico.
 
@@ -156,7 +156,7 @@ Abre la bandeja, copia el código `jhcp1_...` y edita el equipo en el panel: sel
 
 Además del apagado, Companion permite suspender e hibernar cuando Windows admite esos estados; SSH conserva solo el apagado.
 
-Los clientes publicados anteriormente siguen comprobando versiones de Companion al arrancar y cada 24 horas. Los paquetes locales se actualizan de forma manual. El actualizador de los clientes publicados descarga el ZIP por HTTPS, valida versión, checksum, rutas y archivos requeridos, y hace rollback automático si la versión nueva no supera `/health`. La bandeja muestra el código de emparejado y la última llamada autenticada del servidor; usa `Start-ScheduledTask -TaskName JonaHomelabCompanionTray` para relanzarla sin dejar una consola abierta. Desinstala con `uninstall.ps1`; la configuración queda preservada salvo usar `-PurgeData`. El paquete no tiene firma Authenticode y SmartScreen puede mostrar un aviso.
+Los clientes publicados comprueban versiones de Companion al arrancar y cada 24 horas. Los paquetes locales se actualizan de forma manual. El actualizador de los clientes publicados descarga el ZIP por HTTPS, valida versión, checksum, rutas y archivos requeridos, y hace rollback automático si la versión nueva no supera `/health`. La bandeja muestra el código de emparejado y la última llamada autenticada del servidor; usa `Start-ScheduledTask -TaskName JonaHomelabCompanionTray` para relanzarla sin dejar una consola abierta. Desinstala con `uninstall.ps1`; la configuración queda preservada salvo usar `-PurgeData`. El paquete no tiene firma Authenticode y SmartScreen puede mostrar un aviso.
 
 ### Alternativa SSH
 
@@ -200,7 +200,7 @@ Si un PC no tiene Companion ni SSH, selecciona `Wake-on-LAN only` al registrarlo
 <details>
 <summary><strong>Actualizar el panel y recuperar una versión anterior</strong></summary>
 
-El panel se instala directamente por SSH. Un push a `main` ya no publica ni instala nada. Desde una copia limpia de `main` en tu equipo, con SSH configurado para `homelab01`, usa una terminal interactiva. El servidor necesita Node 24, Corepack, `fakeroot` para las pruebas, `flock` y acceso a sudo para activar la versión.
+El panel se instala directamente por SSH. Un push a `main` no despliega el panel. Desde una copia limpia de `main` en tu equipo, con SSH configurado para `homelab01`, usa una terminal interactiva. El servidor necesita Node 24, Corepack, `fakeroot` para las pruebas, `flock` y acceso a sudo para activar la versión.
 
 ```sh
 pnpm run deploy --check
@@ -295,6 +295,8 @@ El test de producción arranca el resultado compilado y comprueba el acceso loca
 Para crear el paquete completo en Ubuntu, sigue [Instalación](#instalación).
 
 ### Desarrollar Companion
+
+El workflow `Publish Companion` se ejecuta en `main` cuando cambian `companion/`, su prueba de CachyOS o el propio workflow. También admite ejecución manual desde GitHub Actions. Prueba Windows y CachyOS, genera ambos paquetes con sus SHA256 y los publica en GitHub Releases. El panel se despliega por separado mediante SSH.
 
 Con Go instalado, genera el ZIP Windows y su SHA256 sin compilar la web:
 

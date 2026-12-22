@@ -26,6 +26,8 @@
 
 ## Actualizar producción en `homelab01`
 
+GitHub Releases distribuye exclusivamente Companion. El workflow `.github/workflows/companion.yml` publica los dos paquetes y sus SHA256 al cambiar Companion en `main` o por ejecución manual. Comprueba el resultado cuando corresponda. Los cambios exclusivos del panel no deben activar este workflow.
+
 1. El push guarda los cambios en Git. Solo despliega cuando lo pida el usuario. No publiques paquetes del panel en GitHub Releases ni uses GitHub Actions para instalarlo.
 2. Desde `main` limpia y sincronizada con `origin/main`, usa `pnpm run deploy --check` para probar por SSH el instalador con datos simulados y consultar versión y salud. Esta comprobación no compila ni instala.
 3. Para desplegar usa `pnpm run deploy` en una terminal interactiva. Este comando incluye la compilación remota. Respeta las instrucciones de compilación y el mínimo de 15 minutos. El usuario introduce la contraseña de sudo solo en su terminal si se solicita.

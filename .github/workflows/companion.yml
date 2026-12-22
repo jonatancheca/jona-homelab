@@ -1,0 +1,144 @@
+name: Publish Companion
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'companion/**'
+      - 'tests/companion-cachyos.py'
+      - '.github/workflows/companion.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-companion
+  cancel-in-progress: false
+
+jobs:
+  cachyos:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.24.x'
+          cache-dependency-path: companion/go.sum
+      - name: Test and package CachyOS Companion
+        run: python3 companion/package-cachyos.py --release "main-${GITHUB_SHA::12}"
+      - name: Smoke test installed package and Qt tray
+        run: |
+          docker build -t companion-qt-test - <<'DOCKERFILE'
+          FROM archlinux:base-devel
+          RUN pacman -Syu --needed --noconfirm pyside6 polkit python
+          DOCKERFILE
+          docker run --rm --network=none -v "$PWD/artifacts:/packages:ro" \
+            -v "$PWD/tests/companion-cachyos.py:/smoke.py:ro" companion-qt-test python /smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cachyos-companion
+          path: artifacts/jona-homelab-companion-cachyos-x86_64.pkg.tar.zst*
+          if-no-files-found: error
+
+  windows:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.24.x'
+          cache-dependency-path: companion/go.sum
+
+      - name: Test companion
+        working-directory: companion
+        run: go test -count=1 ./...
+
+      - name: Publish companion
+        shell: pwsh
+        run: |
+          $version = "main-$($env:GITHUB_SHA.Substring(0, 12))"
+          $packageRoot = Join-Path $env:GITHUB_WORKSPACE 'artifacts\companion-package'
+          New-Item -ItemType Directory -Force -Path $packageRoot | Out-Null
+          $env:CGO_ENABLED = '0'
+          $env:GOOS = 'windows'
+          $env:GOARCH = 'amd64'
+          Push-Location companion
+          go build -trimpath -ldflags '-s -w -H=windowsgui' -o (Join-Path $packageRoot 'JonaHomelab.Companion.exe') .
+          Pop-Location
+          Copy-Item companion/install.ps1, companion/uninstall.ps1, companion/diagnostics.ps1, companion/tray-task.ps1, companion/README.md -Destination $packageRoot
+          Set-Content -LiteralPath (Join-Path $packageRoot 'RELEASE_VERSION') -Value $version -NoNewline
+          foreach ($required in @('JonaHomelab.Companion.exe', 'install.ps1', 'uninstall.ps1', 'diagnostics.ps1', 'tray-task.ps1', 'README.md', 'RELEASE_VERSION')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $packageRoot $required))) { throw "Missing Companion package file: $required" }
+          }
+          $zip = Join-Path $env:GITHUB_WORKSPACE 'artifacts\jona-homelab-companion-win-x64.zip'
+          Compress-Archive -Path (Join-Path $packageRoot '*') -DestinationPath $zip
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+            $entries = $archive.Entries.FullName
+            foreach ($required in @('JonaHomelab.Companion.exe', 'install.ps1', 'uninstall.ps1', 'diagnostics.ps1', 'tray-task.ps1', 'README.md', 'RELEASE_VERSION')) {
+              if ($entries -notcontains $required) { throw "Missing Companion ZIP entry: $required" }
+            }
+          } finally { $archive.Dispose() }
+          (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLower() + "  " + (Split-Path $zip -Leaf) | Set-Content -LiteralPath "$zip.sha256" -NoNewline
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: |
+            artifacts/jona-homelab-companion-win-x64.zip
+            artifacts/jona-homelab-companion-win-x64.zip.sha256
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: [windows, cachyos]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Download CachyOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: cachyos-companion
+          path: artifacts
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-release
+          path: artifacts
+
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="main-${GITHUB_SHA::12}"
+          repository="$GITHUB_REPOSITORY"
+          platform_version() {
+            jq -er --arg platform "$1" '.[$platform] | select(test("^1\\.(0[0-9]|[1-9][0-9]+)$"))' companion/VERSION
+          }
+          windows_version="$(platform_version windows-x64)"
+          cachyos_version="$(platform_version cachyos-x64)"
+          title="Jona Homelab Companion $version (Windows $windows_version, CachyOS $cachyos_version)"
+          assets=(
+            "artifacts/jona-homelab-companion-cachyos-x86_64.pkg.tar.zst#CachyOS x86_64 (Companion $cachyos_version)"
+            artifacts/jona-homelab-companion-cachyos-x86_64.pkg.tar.zst.sha256
+            "artifacts/jona-homelab-companion-win-x64.zip#Windows x64 (Companion $windows_version)"
+            artifacts/jona-homelab-companion-win-x64.zip.sha256
+          )
+          if gh release view "$version" --repo "$repository" >/dev/null 2>&1; then
+            gh release upload "$version" "${assets[@]}" --repo "$repository" --clobber
+            gh release edit "$version" --repo "$repository" --title "$title" --latest
+          else
+            gh release create "$version" "${assets[@]}" --repo "$repository" --target "$GITHUB_SHA" --title "$title" --generate-notes --latest
+          fi
