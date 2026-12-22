@@ -30,7 +30,7 @@ GitHub Releases distribuye exclusivamente Companion. El workflow `.github/workfl
 
 1. El push guarda los cambios en Git. Solo despliega cuando lo pida el usuario. No publiques paquetes del panel en GitHub Releases ni uses GitHub Actions para instalarlo.
 2. Desde `main` limpia y sincronizada con `origin/main`, usa `pnpm run deploy --check` para probar por SSH el instalador con datos simulados y consultar versión y salud. Esta comprobación no compila ni instala.
-3. Para desplegar usa `pnpm run deploy` en una terminal interactiva. Este comando incluye la compilación remota. Respeta las instrucciones de compilación y el mínimo de 15 minutos. El usuario introduce la contraseña de sudo solo en su terminal si se solicita.
+3. Para desplegar usa `pnpm run deploy`. Este comando incluye la compilación remota. Respeta las instrucciones de compilación y el mínimo de 15 minutos. Usa SSH como `jona` y `systemctl --user`, sin sudo. La instalación está en `~/.local/share/jona-homelab`. Conserva `data/`, `backups/` y `~/.config/jona-homelab/`.
 4. El script envía el commit exacto a `homelab01`, prepara el paquete sin privilegios e instala con bloqueo y copia de los datos. Verifica desde el host `main-<primeros 12 caracteres del SHA>`, servicio `active` y `{"status":"ok"}`. Ante un fallo, comprueba qué versión quedó activa y consulta «Actualizaciones y rollback» en `README.md`.
 
 ## Prueba manual opcional

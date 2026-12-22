@@ -6,8 +6,8 @@ IFS=$'\n\t'
 REPOSITORY_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 UPDATER="$REPOSITORY_ROOT/deploy/update.sh"
 
-[[ $EUID -eq 0 ]] || {
-  printf 'Ejecuta esta prueba con sudo.\n' >&2
+[[ $EUID -ne 0 ]] || {
+  printf 'Ejecuta esta prueba sin sudo.\n' >&2
   exit 1
 }
 
@@ -37,6 +37,8 @@ mkdir -m 0755 "$FAKE_BIN"
 cat > "$FAKE_BIN/systemctl" <<'EOF'
 #!/usr/bin/env bash
 set -Eeuo pipefail
+[[ $1 == --user ]] || exit 2
+shift
 printf '%s\n' "$*" >> "$JONA_TEST_LOG"
 case "${1-}" in
   is-active)

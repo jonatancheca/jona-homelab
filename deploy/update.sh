@@ -3,9 +3,9 @@
 set -Eeuo pipefail
 IFS=$'\n\t'
 
-INSTALL_ROOT='/opt/jona-homelab'
-DATA_ROOT='/var/lib/jona-homelab'
-BACKUP_ROOT='/var/backups/jona-homelab'
+INSTALL_ROOT="$HOME/.local/share/jona-homelab"
+DATA_ROOT="$INSTALL_ROOT/data"
+BACKUP_ROOT="$INSTALL_ROOT/backups"
 SERVICE='jona-homelab'
 HEALTH_URL='http://127.0.0.1:3000/api/health'
 PACKAGE_DIR=''
@@ -29,9 +29,9 @@ usage() {
 Uso: update.sh --package-dir RUTA --version main-<sha> [opciones]
 
 Opciones:
-  --install-root RUTA  Instalación (por defecto: /opt/jona-homelab)
-  --data-root RUTA     Datos persistentes (por defecto: /var/lib/jona-homelab)
-  --backup-root RUTA   Backups (por defecto: /var/backups/jona-homelab)
+  --install-root RUTA  Instalación (por defecto: ~/.local/share/jona-homelab)
+  --data-root RUTA     Datos persistentes (por defecto: ~/.local/share/jona-homelab/data)
+  --backup-root RUTA   Backups (por defecto: ~/.local/share/jona-homelab/backups)
   --service NOMBRE     Unidad systemd (por defecto: jona-homelab)
   --health-url URL     Health check (por defecto: http://127.0.0.1:3000/api/health)
   --package-dir RUTA   Directorio local del paquete y su SHA256
@@ -196,8 +196,8 @@ restore_after_failure() {
   printf 'Actualización falló; iniciando rollback.\n' >&2
 
   if ((NEW_SERVICE_ATTEMPTED)); then
-    if ! systemctl stop "$SERVICE" >/dev/null 2>&1 \
-      || systemctl is-active --quiet "$SERVICE"; then
+    if ! systemctl --user stop "$SERVICE" >/dev/null 2>&1 \
+      || systemctl --user is-active --quiet "$SERVICE"; then
       printf 'Rollback: servicio nuevo no se pudo detener; datos no modificados.\n' >&2
       return 1
     fi
@@ -210,7 +210,7 @@ restore_after_failure() {
         return 1
       fi
     fi
-    if ! tar -xzf "$BACKUP_FILE" --directory "$(dirname -- "$DATA_ROOT")" --same-owner; then
+    if ! tar -xzf "$BACKUP_FILE" --directory "$(dirname -- "$DATA_ROOT")" --no-same-owner; then
       printf 'Rollback: no se pudo restaurar backup %s.\n' "$BACKUP_FILE" >&2
       return 1
     fi
@@ -224,7 +224,7 @@ restore_after_failure() {
   fi
 
   if ((SERVICE_STOPPED)); then
-    if systemctl start "$SERVICE" && wait_for_health; then
+    if systemctl --user start "$SERVICE" && wait_for_health; then
       restored=1
     fi
   else
@@ -262,7 +262,8 @@ cleanup() {
 
 main() {
   parse_arguments "$@"
-  [[ $EUID -eq 0 ]] || fail 'Ejecuta actualizador como root.'
+  [[ $EUID -ne 0 ]] || fail 'Ejecuta el instalador como usuario, sin sudo.'
+  umask 077
   require_commands
   local version=$VERSION
   [[ "$version" =~ ^main-[0-9a-f]{12}$ ]] || fail 'Versión de despliegue no válida.'
@@ -297,7 +298,7 @@ main() {
   [[ -d "$OLD_RELEASE" ]] || fail 'current no apunta a una release válida.'
   assert_direct_child "$OLD_RELEASE" "$releases_root"
 
-  systemctl is-active --quiet "$SERVICE" || fail "Servicio no está activo: $SERVICE"
+  systemctl --user is-active --quiet "$SERVICE" || fail "Servicio no está activo: $SERVICE"
 
   trap cleanup EXIT
   trap 'exit 130' INT
@@ -326,8 +327,8 @@ main() {
 
   printf 'Deteniendo %s y creando backup...\n' "$SERVICE"
   SERVICE_STOPPED=1
-  systemctl stop "$SERVICE"
-  systemctl is-active --quiet "$SERVICE" && fail "Servicio no se detuvo: $SERVICE"
+  systemctl --user stop "$SERVICE"
+  systemctl --user is-active --quiet "$SERVICE" && fail "Servicio no se detuvo: $SERVICE"
 
   local timestamp data_parent data_name
   timestamp=$(date -u +%Y%m%dT%H%M%SZ)
@@ -345,7 +346,7 @@ main() {
   LINK_SWITCHED=1
   NEW_SERVICE_ATTEMPTED=1
   printf 'Arrancando nueva versión y aplicando migraciones de base de datos...\n'
-  systemctl start "$SERVICE"
+  systemctl --user start "$SERVICE"
   wait_for_health || fail "Nueva versión no respondió correctamente en $HEALTH_URL"
 
   [[ "$(cat "$INSTALL_ROOT/current/RELEASE_VERSION")" == "$version" ]] || fail 'Versión activa inesperada.'

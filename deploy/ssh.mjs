@@ -27,22 +27,23 @@ const archive = execFileSync('git', ['archive', '--format=tar.gz', sha], { cwd, 
 const dir = read('ssh', host, 'mktemp -d /tmp/jona-deploy.XXXXXXXXXX')
 if (!/^\/tmp\/jona-deploy\.[a-zA-Z0-9]{10}$/.test(dir)) throw new Error('Directorio temporal inesperado.')
 
-function remote(command, terminal = false) {
-  execFileSync('ssh', [...(terminal ? ['-t'] : []), host, `cd ${dir} && ${command}`], { stdio: 'inherit' })
+function remote(command) {
+  execFileSync('ssh', [host, `cd ${dir} && ${command}`], { stdio: 'inherit' })
 }
 
 try {
   execFileSync('ssh', [host, `tar -xzf - -C ${dir}`], { input: archive, stdio: ['pipe', 'inherit', 'inherit'] })
-  remote('bash -n deploy/update.sh && bash -n deploy/package.sh && fakeroot bash tests/release-update.test.sh')
+  remote('bash -n deploy/update.sh && bash -n deploy/package.sh && bash tests/release-update.test.sh')
+  remote('systemctl --user is-enabled jona-homelab.service && systemctl --user is-active jona-homelab.service')
   if (!check) {
     remote(`bash deploy/package.sh ${version}`)
     checkOrigin()
-    remote(`sudo bash deploy/update.sh --version ${version} --package-dir ${dir}/artifacts`, true)
+    remote(`bash deploy/update.sh --version ${version} --package-dir ${dir}/artifacts`)
   }
-  const active = read('ssh', host, 'cat /opt/jona-homelab/current/RELEASE_VERSION')
+  const active = read('ssh', host, 'cat ~/.local/share/jona-homelab/current/RELEASE_VERSION')
   console.log(`Versión activa: ${active}`)
   if (!check && active !== version) throw new Error('El servidor no ha activado el commit solicitado.')
-  remote('systemctl is-active jona-homelab.service')
+  remote('systemctl --user is-active jona-homelab.service')
   const health = read('ssh', host, 'curl -fsS --max-time 10 http://127.0.0.1:3000/api/health')
   if (JSON.parse(health).status !== 'ok') throw new Error('Estado del panel incorrecto.')
   console.log(health)

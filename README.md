@@ -103,22 +103,22 @@ bash deploy/package.sh "$version"
 ### 2. Usuario, archivos y configuración
 
 ```sh
-sudo apt-get update
-sudo apt-get install --yes openssh-client iputils-ping
-id -u jona-homelab >/dev/null 2>&1 || sudo useradd --system --user-group --home-dir /var/lib/jona-homelab --no-create-home --shell /usr/sbin/nologin jona-homelab
-sudo install -d -m 0755 /opt/jona-homelab/releases
-sudo install -d -m 0755 "/opt/jona-homelab/releases/$version"
-sudo tar -xzf artifacts/jona-homelab.tar.gz -C "/opt/jona-homelab/releases/$version" --no-same-owner --no-same-permissions
-sudo chmod -R a+rX "/opt/jona-homelab/releases/$version"
-sudo ln -s "/opt/jona-homelab/releases/$version" /opt/jona-homelab/current
-sudo install -m 0600 /opt/jona-homelab/current/deploy/homelab.env.example /etc/jona-homelab.env
-sudo install -m 0644 /opt/jona-homelab/current/deploy/jona-homelab.service /etc/systemd/system/jona-homelab.service
-sudoedit /etc/jona-homelab.env
+umask 077
+base="$HOME/.local/share/jona-homelab"
+config="$HOME/.config/jona-homelab"
+test ! -e "$base" && test ! -e "$config" || exit 1
+mkdir -p "$base/releases/$version" "$base/data" "$base/backups" "$config" "$HOME/.config/systemd/user"
+tar -xzf artifacts/jona-homelab.tar.gz -C "$base/releases/$version" --no-same-owner --no-same-permissions
+ln -s "releases/$version" "$base/current"
+install -m 0600 "$base/current/deploy/homelab.env.example" "$config/panel.env"
+install -m 0600 "$base/current/deploy/jona-homelab.service" "$HOME/.config/systemd/user/"
+nano "$config/panel.env"
+loginctl show-user "$USER" -p Linger
 ```
 
-Si el usuario ya existe, no vuelvas a crearlo. Los comandos de instalación de configuración son **solo para la primera instalación**: nunca sobreescribas el archivo existente durante una actualización.
+La unidad se ejecuta en el gestor systemd del usuario que despliega. Comprueba que `Linger=yes` para que arranque sin sesión iniciada. Si hace falta, un administrador puede activarlo con `loginctl enable-linger jona`. La unidad usa espacios de nombres de usuario para exponer solo la versión activa, los archivos SSH configurados y el directorio de datos dentro del perfil.
 
-`DB_PATH` apunta al archivo persistente; systemd crea `/var/lib/jona-homelab` con permisos privados. No guardes secretos ni la SQLite dentro del repositorio o del directorio de versiones.
+Usa rutas absolutas en `panel.env`. Ajusta el ejemplo a tu directorio personal. `DB_PATH` debe estar en `~/.local/share/jona-homelab/data/` junto a los favoritos y fuera de las versiones.
 
 `WOL_BROADCAST` vale `255.255.255.255` por defecto. Si el servidor tiene varias interfaces, establece el broadcast correcto de la subred y `WOL_SOURCE_IP` con la IP IPv4 local de la interfaz LAN; puedes consultarlos con `ip -4 addr`. No pongas `eth0` en esa variable. `WOL_PORT` vale `9`. No abras ni reenvíes ese puerto desde Internet.
 
@@ -127,12 +127,12 @@ Si el usuario ya existe, no vuelvas a crearlo. Los comandos de instalación de c
 ### 3. Arrancar y comprobar
 
 ```sh
-sudo systemctl daemon-reload
-sudo systemctl enable --now jona-homelab
-sudo systemctl status jona-homelab --no-pager
+systemctl --user daemon-reload
+systemctl --user enable --now jona-homelab
+systemctl --user status jona-homelab --no-pager
 curl --fail http://127.0.0.1:3000/api/health
 curl -i http://127.0.0.1:3000/api/devices
-sudo journalctl -u jona-homelab -n 50 --no-pager
+journalctl --user -u jona-homelab -n 50 --no-pager
 ```
 
 La salud debe responder 200 y la consulta directa de equipos, 200 cuando se realiza localmente en el Ubuntu. Comprueba en el navegador que un usuario autorizado entra y otro queda bloqueado por Access. Registra una MAC real y envía un paquete solo cuando quieras despertar ese ordenador.
@@ -163,9 +163,9 @@ Los clientes publicados comprueban versiones de Companion al arrancar y cada 24 
 Reserva una IPv4 privada para cada PC en DHCP. En Ubuntu crea una clave exclusiva, sin frase de paso, legible solo por el servicio:
 
 ```sh
-sudo install -d -o jona-homelab -g jona-homelab -m 0700 /etc/jona-homelab/ssh
-sudo -u jona-homelab ssh-keygen -t ed25519 -N '' -f /etc/jona-homelab/ssh/id_ed25519
-sudo cat /etc/jona-homelab/ssh/id_ed25519.pub
+install -d -m 0700 $HOME/.config/jona-homelab/ssh
+ssh-keygen -t ed25519 -N '' -f $HOME/.config/jona-homelab/ssh/id_ed25519
+cat $HOME/.config/jona-homelab/ssh/id_ed25519.pub
 ```
 
 En cada Windows 11 Pro o Home, copia juntos `deploy/windows/setup-remote-shutdown.ps1` y `deploy/windows/jona-homelab-command.ps1`. Ejecuta PowerShell como administrador y pega esa clave pública:
@@ -183,11 +183,11 @@ Desde Ubuntu recoge claves de host de todos los PC en un temporal. **Compara cad
 ```sh
 ssh-keyscan -t ed25519 192.168.1.25 192.168.1.26 > /tmp/jona-homelab-known-hosts
 ssh-keygen -lf /tmp/jona-homelab-known-hosts
-sudo install -o jona-homelab -g jona-homelab -m 0600 /tmp/jona-homelab-known-hosts /etc/jona-homelab/ssh/known_hosts
-sudo -u jona-homelab ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/etc/jona-homelab/ssh/known_hosts -i /etc/jona-homelab/ssh/id_ed25519 jona-homelab-remote@192.168.1.25 status
+install -m 0600 /tmp/jona-homelab-known-hosts $HOME/.config/jona-homelab/ssh/known_hosts
+ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.config/jona-homelab/ssh/known_hosts -i $HOME/.config/jona-homelab/ssh/id_ed25519 jona-homelab-remote@192.168.1.25 status
 ```
 
-La última orden debe responder `ready`. Repite la prueba para cada IP. Configura las tres variables SSH en `/etc/jona-homelab.env`, reinicia servicio y edita cada equipo desde panel para guardar IPv4 y usuario. El apagado seguro ejecuta `shutdown.exe /s /t 0`; el forzado añade `/f` y puede perder trabajo no guardado.
+La última orden debe responder `ready`. Repite la prueba para cada IP. Configura las tres variables SSH en `~/.config/jona-homelab/panel.env`, reinicia servicio y edita cada equipo desde panel para guardar IPv4 y usuario. El apagado seguro ejecuta `shutdown.exe /s /t 0`; el forzado añade `/f` y puede perder trabajo no guardado.
 
 ### Solo Wake-on-LAN
 
@@ -200,18 +200,20 @@ Si un PC no tiene Companion ni SSH, selecciona `Wake-on-LAN only` al registrarlo
 <details>
 <summary><strong>Actualizar el panel y recuperar una versión anterior</strong></summary>
 
-El panel se instala directamente por SSH. Un push a `main` no despliega el panel. Desde una copia limpia de `main` en tu equipo, con SSH configurado para `homelab01`, usa una terminal interactiva. El servidor necesita Node 24, Corepack, `fakeroot` para las pruebas, `flock` y acceso a sudo para activar la versión.
+Si ya tienes el servicio de sistema antiguo en Ubuntu, ejecuta una sola vez `bash deploy/migrate-user.sh` en la sesión SSH del usuario de destino, desde una copia del repositorio. Usa sudo para acceder a la instalación anterior y detenerla. Mantiene el código activo, copia configuración, claves SSH configuradas, SQLite y favoritos, y valida los datos antes de habilitar la unidad de usuario. Conserva los originales y recupera el servicio anterior si falla la activación. No arranques ambas unidades a la vez.
+
+Los despliegues posteriores usan SSH y `systemctl --user` sin sudo. Un push a `main` no despliega el panel. El servidor necesita Node 24, Corepack y `flock`. Desde una copia limpia de `main`, con SSH configurado para `homelab01`, ejecuta los siguientes comandos.
 
 ```sh
 pnpm run deploy --check
 pnpm run deploy
 ```
 
-El primer comando prueba el instalador con datos simulados y consulta la versión y la salud del servicio. El segundo envía con `git archive` el commit exacto de `origin/main`, instala las dependencias con el lockfile, ejecuta las validaciones y compila en un directorio temporal de Ubuntu como usuario normal. Si la rama remota avanza durante la compilación, el proceso se detiene antes de instalar. Introduce la contraseña de sudo solo en la terminal SSH si se solicita.
+El primer comando prueba el instalador con datos simulados y consulta la versión y la salud del servicio. El segundo envía con `git archive` el commit exacto de `origin/main`, instala las dependencias con el lockfile, ejecuta las validaciones y compila en un directorio temporal de Ubuntu como usuario normal. Si la rama remota avanza durante la compilación, el proceso se detiene antes de instalar.
 
-El instalador `deploy/update.sh` recibe el paquete local, su SHA256 y la versión esperada. Con el bloqueo adquirido verifica el contenido antes de detener el servicio, hace una copia completa de `/var/lib/jona-homelab`, instala en `/opt/jona-homelab/releases/main-<sha>` y cambia el enlace `current` de forma atómica. Conserva la configuración, las versiones anteriores y las copias de seguridad. Tras arrancar comprueba la versión activa y `/api/health`. La carpeta local `releases` mantiene el historial para rollback y no requiere GitHub Releases.
+El instalador `deploy/update.sh` recibe el paquete local, su SHA256 y la versión esperada. Con el bloqueo adquirido verifica el contenido antes de detener el servicio, hace una copia completa de `~/.local/share/jona-homelab/data`, instala en `~/.local/share/jona-homelab/releases/main-<sha>` y cambia el enlace `current` de forma atómica. Conserva la configuración, las versiones anteriores y las copias de seguridad. Tras arrancar comprueba la versión activa y `/api/health`. La carpeta local `releases` mantiene el historial para rollback y no requiere GitHub Releases.
 
-Si la nueva versión no arranca o no supera la comprobación, el instalador detiene intento, conserva datos fallidos bajo `/var/backups/jona-homelab/failed-data-*`, restaura backup de SQLite y enlace anterior, y comprueba de nuevo servicio antiguo. El comando devuelve error aunque rollback termine correctamente, para que fallo original sea visible.
+Si la nueva versión no arranca o no supera la comprobación, el instalador detiene intento, conserva datos fallidos bajo `~/.local/share/jona-homelab/backups/failed-data-*`, restaura backup de SQLite y enlace anterior, y comprueba de nuevo servicio antiguo. El comando devuelve error aunque rollback termine correctamente, para que fallo original sea visible.
 
 Para rollback manual, detén servicio, aparta primero directorio de datos actual completo, restaura backup compatible, apunta `current` a release anterior y arranca. No ejecutes versión antigua sobre esquema nuevo. Esta versión rechaza esquemas desconocidos y no los degrada.
 
@@ -225,16 +227,17 @@ Para rollback manual, detén servicio, aparta primero directorio de datos actual
 La base usa WAL. No copies solo el archivo principal mientras el servicio está activo. Para una copia sencilla y consistente, detén primero la aplicación:
 
 ```sh
-sudo systemctl stop jona-homelab
-sudo install -d -m 0700 /var/backups/jona-homelab
-sudo tar -czf /var/backups/jona-homelab/copia-v1.tar.gz -C /var/lib jona-homelab
-sudo chmod 0600 /var/backups/jona-homelab/copia-v1.tar.gz
-sudo systemctl start jona-homelab
+umask 077
+base="$HOME/.local/share/jona-homelab"
+mkdir -p "$base/backups"
+systemctl --user stop jona-homelab
+tar -czf "$base/backups/copia-$(date +%Y%m%d-%H%M%S).tar.gz" -C "$base" data
+systemctl --user start jona-homelab
 ```
 
-Usa un nombre de copia nuevo cada vez y guarda también `/etc/jona-homelab.env` mediante un medio privado. La copia incluye los archivos WAL/SHM si existen.
+Usa un nombre de copia nuevo cada vez y guarda también `~/.config/jona-homelab/panel.env` mediante un medio privado. La copia incluye los archivos WAL/SHM si existen.
 
-Para restaurar, detén la aplicación. **Aparta primero el directorio de datos actual completo** a una ubicación privada de recuperación; no mezcles una base restaurada con archivos WAL antiguos. Extrae la copia en `/var/lib`, asigna propietario `jona-homelab:jona-homelab` al directorio restaurado, permisos 0700 al directorio y 0600 a sus archivos. Arranca y comprueba los equipos. Conserva los datos apartados hasta confirmar la restauración.
+Para restaurar, detén la aplicación. **Aparta primero el directorio de datos actual completo** a una ubicación privada de recuperación; no mezcles una base restaurada con archivos WAL antiguos. Extrae la copia de usuario en `~/.local/share/jona-homelab/` con el usuario del servicio y permisos 0700 para el directorio `data` y 0600 para sus archivos. La copia inicial `before-user-*` contiene los archivos directamente y se extrae dentro de `data/`. Arranca y comprueba los equipos. Conserva los datos apartados hasta confirmar la restauración.
 
 </details>
 

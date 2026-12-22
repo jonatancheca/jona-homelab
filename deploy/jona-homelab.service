@@ -1,27 +1,26 @@
 [Unit]
 Description=Jona Homelab Wake-on-LAN
-Wants=network-online.target
-After=network-online.target
+After=network.target
 StartLimitIntervalSec=60
 StartLimitBurst=5
 
 [Service]
 Type=simple
-User=jona-homelab
-Group=jona-homelab
-WorkingDirectory=/opt/jona-homelab/current
-EnvironmentFile=/etc/jona-homelab.env
-ExecStart=/usr/bin/node /opt/jona-homelab/current/server/index.mjs
+WorkingDirectory=%h/.local/share/jona-homelab/current
+EnvironmentFile=%h/.config/jona-homelab/panel.env
+ExecStart=/usr/bin/node server/index.mjs
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=15
 UMask=0077
-StateDirectory=jona-homelab
-StateDirectoryMode=0700
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ProtectHome=true
+ProtectHome=tmpfs
+BindReadOnlyPaths=%h/.local/share/jona-homelab/current
+BindReadOnlyPaths=-%h/.config/jona-homelab/ssh
+BindPaths=%h/.local/share/jona-homelab/data
+InaccessiblePaths=-%t
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
@@ -33,4 +32,4 @@ StandardOutput=journal
 StandardError=journal
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=default.target
